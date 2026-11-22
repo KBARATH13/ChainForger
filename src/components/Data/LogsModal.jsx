@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Terminal, RefreshCw, Check } from 'lucide-react';
-import { fetchNetworkLogs } from '../services/api';
+import { fetchNetworkLogs } from '../../services/networkService';
 import './LogsModal.css';
 
 export default function LogsModal({ network, onClose }) {

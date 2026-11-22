@@ -9,6 +9,7 @@ export default function AccountModal({ network, onClose }) {
   const [accounts, setAccounts] = useState([]);
   const [blockNumber, setBlockNumber] = useState(null);
   const [copiedIndex, setCopiedIndex] = useState(null);
+  const currencySymbol = network?.nativeCurrency?.symbol || 'ETH';
 
   const fetchNetworkState = async () => {
     if (!network?.rpcUrl) return;
@@ -137,7 +138,7 @@ export default function AccountModal({ network, onClose }) {
 
                     <div className="flex items-center gap-3 shrink-0">
                       <span className="account-balance-tag">
-                        {parseFloat(acc.balance).toFixed(4)} ETH
+                        {parseFloat(acc.balance).toFixed(4)} {currencySymbol}
                       </span>
                       <button
                         onClick={() => copyToClipboard(acc.address, acc.index)}

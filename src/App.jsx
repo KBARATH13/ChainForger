@@ -4,7 +4,10 @@ import AuthView from './views/AuthView';
 import Navbar from './components/Navbar';
 import ActiveNetworksView from './views/ActiveNetworksView';
 import NetworkConfigView from './views/NetworkConfigView';
-import { fetchActiveNetworks, getAuthRole, getAuthToken, setAuthToken } from './services/api';
+import TeamModal from './components/Teams/TeamModal';
+import AdminDirectory from './components/Teams/AdminDirectory';
+import { fetchActiveNetworks } from './services/networkService';
+import { getAuthRole, getAuthTier, getAuthPermissions, getAuthToken, setAuthToken } from './services/client';
 import './App.css';
 
 /**
@@ -34,6 +37,10 @@ export default function App() {
   const [error, setError] = useState(null);
   const [isLoggedIn, setIsLoggedIn] = useState(!!getAuthToken());
   const [userRole, setUserRole] = useState(getAuthRole());
+  const [userTier, setUserTier] = useState(getAuthTier());
+  const [userPermissions, setUserPermissions] = useState(getAuthPermissions());
+  const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
+  const [isAdminDirectoryOpen, setIsAdminDirectoryOpen] = useState(false);
 
   const navigatePage = (newPage) => {
     setPage(newPage);
@@ -50,14 +57,33 @@ export default function App() {
     if (getAuthToken()) {
       setIsLoggedIn(true);
       setUserRole(getAuthRole());
+      setUserTier(getAuthTier());
+      setUserPermissions(getAuthPermissions());
+    } else {
+      setIsLoggedIn(false);
+      setUserRole(null);
+      setUserTier(null);
+      setUserPermissions(null);
     }
+
+    const handleUnauthorized = () => {
+      setIsLoggedIn(false);
+      setUserRole(null);
+      setUserTier(null);
+      setUserPermissions(null);
+      setNetworks([]);
+      navigatePage('auth');
+    };
+
+    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', handleUnauthorized);
   }, []);
 
   /* ── Poll networks every 4 s when on the dashboard ── */
   const loadNetworks = async () => {
     setLoading(true);
     try {
-      const data = await fetchActiveNetworks(false);
+      const data = await fetchActiveNetworks(true);
       setNetworks(data);
       setError(null);
     } catch (err) {
@@ -78,6 +104,8 @@ export default function App() {
   const handleAuthSuccess = (token, user) => {
     setAuthToken(token);
     setUserRole(user?.role || getAuthRole());
+    setUserTier(user?.tier || getAuthTier());
+    setUserPermissions(user?.permissions || getAuthPermissions());
     setIsLoggedIn(true);
     navigateTab('active');
     navigatePage('dashboard');
@@ -91,6 +119,8 @@ export default function App() {
   const handleLogout = () => {
     setAuthToken(null);
     setUserRole(null);
+    setUserTier(null);
+    setUserPermissions(null);
     setIsLoggedIn(false);
     navigateTab('active');
     navigatePage('home');
@@ -116,7 +146,15 @@ export default function App() {
           setActiveTab={handleDashboardNavigation}
           activeCount={networks.length}
           userRole={userRole}
+          userTier={userTier}
+          userPermissions={userPermissions}
           onHome={() => navigatePage('home')}
+          onOpenTeam={userRole !== 'admin' && userTier !== 'tier1_admin'
+            ? () => setIsTeamModalOpen(true)
+            : undefined}
+          onOpenDirectory={userRole === 'admin' || userTier === 'tier1_admin'
+            ? () => setIsAdminDirectoryOpen(true)
+            : undefined}
           onLogout={handleLogout}
         />
         <main className="main-content">
@@ -128,13 +166,26 @@ export default function App() {
               onRefresh={loadNetworks}
               onDeployClick={() => handleDashboardNavigation('deploy')}
               userRole={userRole}
+              userTier={userTier}
+              userPermissions={userPermissions}
             />
           ) : (
             <NetworkConfigView
               onDeploySuccess={() => { loadNetworks(); handleDashboardNavigation('active'); }}
+              userPermissions={userPermissions}
+              userTier={userTier}
             />
           )}
         </main>
+        {isTeamModalOpen && userRole !== 'admin' && userTier !== 'tier1_admin' && (
+          <TeamModal
+            onClose={() => setIsTeamModalOpen(false)}
+            userTier={userTier}
+          />
+        )}
+        {isAdminDirectoryOpen && (userRole === 'admin' || userTier === 'tier1_admin') && (
+          <AdminDirectory onClose={() => setIsAdminDirectoryOpen(false)} />
+        )}
         <footer className="app-footer">
           ChainForger &copy; {new Date().getFullYear()} &mdash; Phosphor CRT Local-First BaaS Sandbox
         </footer>

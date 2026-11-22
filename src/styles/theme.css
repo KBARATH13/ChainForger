@@ -1,0 +1,28 @@
+/* Theme variables for ChainForger UI */
+:root {
+  /* Backgrounds */
+  --color-bg-main: #080D18;        /* Main background */
+  --color-bg-secondary: #0E1625;   /* Secondary background */
+  --color-bg-card: #131F30;        /* Cards / panels */
+
+  /* Accents */
+  --color-accent-primary: #42E6B5;   /* Primary accent */
+  --color-accent-secondary: #20BFA0; /* Secondary accent */
+
+  /* Text */
+  --color-text-primary: #E5F1F8;   /* Primary text */
+  --color-text-muted: #8FA5B8;     /* Muted text */
+
+  /* Borders */
+  --color-border: #25384A;         /* Borders */
+}
+
+/* Example utility classes (optional) */
+.bg-main { background-color: var(--color-bg-main); }
+.bg-secondary { background-color: var(--color-bg-secondary); }
+.bg-card { background-color: var(--color-bg-card); }
+.text-primary { color: var(--color-text-primary); }
+.text-muted { color: var(--color-text-muted); }
+.border-default { border-color: var(--color-border); }
+.accent-primary { color: var(--color-accent-primary); }
+.accent-secondary { color: var(--color-accent-secondary); }

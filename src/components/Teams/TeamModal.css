@@ -1,0 +1,484 @@
+/* Team Management & Collaborators Modal */
+.team-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(4, 8, 16, 0.85);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 1.5rem;
+}
+
+.team-modal-container {
+  background: #0e1625;
+  border: 1px solid rgba(66, 230, 181, 0.3);
+  border-radius: 12px;
+  width: 100%;
+  max-width: 920px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6), 0 0 24px rgba(66, 230, 181, 0.15);
+  overflow: hidden;
+  font-family: 'JetBrains Mono', 'Fira Code', monospace;
+  color: #e5f1f8;
+}
+
+.team-modal-header {
+  padding: 1.25rem 1.5rem;
+  background: #080d18;
+  border-bottom: 1px solid rgba(66, 230, 181, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.team-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.team-modal-icon-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  background: rgba(66, 230, 181, 0.1);
+  border: 1px solid rgba(66, 230, 181, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #42e6b5;
+}
+
+.team-modal-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #e5f1f8;
+  letter-spacing: -0.02em;
+}
+
+.team-modal-subtitle {
+  margin: 0.15rem 0 0 0;
+  font-size: 0.75rem;
+  color: #8fa5b8;
+}
+
+.team-modal-close-btn {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #8fa5b8;
+  border-radius: 6px;
+  padding: 0.4rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s ease;
+}
+
+.team-modal-close-btn:hover {
+  border-color: #42e6b5;
+  color: #42e6b5;
+}
+
+.team-modal-body {
+  padding: 1.25rem 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+/* Workspace Summary Box */
+.team-workspace-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: #131f30;
+  border: 1px solid rgba(66, 230, 181, 0.18);
+  border-radius: 8px;
+  padding: 1rem 1.25rem;
+}
+
+.team-workspace-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.team-workspace-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.7rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  background: rgba(66, 230, 181, 0.12);
+  color: #42e6b5;
+  border: 1px solid rgba(66, 230, 181, 0.35);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: fit-content;
+}
+
+.team-workspace-name {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #e5f1f8;
+}
+
+.team-invite-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: linear-gradient(135deg, #42e6b5 0%, #20bfa0 100%);
+  color: #080d18;
+  font-weight: 700;
+  font-size: 0.825rem;
+  border: none;
+  border-radius: 6px;
+  padding: 0.6rem 1rem;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 12px rgba(66, 230, 181, 0.25);
+}
+
+.team-invite-btn-primary:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+/* Invite Form Section */
+.team-invite-form-box {
+  background: #080d18;
+  border: 1px solid rgba(66, 230, 181, 0.25);
+  border-radius: 8px;
+  padding: 1.25rem;
+}
+
+.team-invite-form-title {
+  margin: 0 0 1rem 0;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #42e6b5;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.team-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .team-form-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.team-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.team-field-label {
+  font-size: 0.725rem;
+  color: #8fa5b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.team-field-input,
+.team-field-select {
+  background: #131f30;
+  border: 1px solid #25384a;
+  border-radius: 6px;
+  padding: 0.6rem 0.85rem;
+  color: #e5f1f8;
+  font-size: 0.85rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.2s;
+}
+
+.team-field-input:focus,
+.team-field-select:focus {
+  border-color: #42e6b5;
+  box-shadow: 0 0 8px rgba(66, 230, 181, 0.25);
+}
+
+.team-permissions-config {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #1e293b;
+}
+
+.team-permissions-label {
+  font-size: 0.75rem;
+  color: #8fa5b8;
+  margin-bottom: 0.6rem;
+  display: block;
+}
+
+.team-checkboxes-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.team-checkbox-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  color: #e5f1f8;
+  cursor: pointer;
+}
+
+.team-checkbox-item input[type="checkbox"] {
+  accent-color: #42e6b5;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.team-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.team-btn-cancel {
+  background: transparent;
+  border: 1px solid #25384a;
+  color: #8fa5b8;
+  border-radius: 6px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.team-btn-cancel:hover {
+  border-color: #8fa5b8;
+  color: #e5f1f8;
+}
+
+.team-btn-submit {
+  background: #42e6b5;
+  color: #080d18;
+  border: none;
+  font-weight: 700;
+  border-radius: 6px;
+  padding: 0.5rem 1.1rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.team-btn-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Collaborators Table */
+.team-table-wrapper {
+  border: 1px solid rgba(66, 230, 181, 0.2);
+  border-radius: 8px;
+  overflow-x: auto;
+  background: #080d18;
+}
+
+.team-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.8rem;
+}
+
+.team-table th {
+  background: #131f30;
+  color: #8fa5b8;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(66, 230, 181, 0.15);
+  white-space: nowrap;
+}
+
+.team-table td {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  vertical-align: middle;
+}
+
+.team-table tr:hover td {
+  background: rgba(66, 230, 181, 0.03);
+}
+
+.team-user-cell {
+  display: flex;
+  flex-direction: column;
+}
+
+.team-user-email {
+  color: #e5f1f8;
+  font-weight: 600;
+}
+
+.team-user-wallet {
+  font-size: 0.7rem;
+  color: #8fa5b8;
+}
+
+/* Badges */
+.tier-tag {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.tier-tag-1 {
+  background: rgba(147, 51, 234, 0.2);
+  color: #c084fc;
+  border: 1px solid rgba(147, 51, 234, 0.4);
+}
+
+.tier-tag-2 {
+  background: rgba(66, 230, 181, 0.15);
+  color: #42e6b5;
+  border: 1px solid rgba(66, 230, 181, 0.4);
+}
+
+.tier-tag-3 {
+  background: rgba(56, 189, 248, 0.15);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.status-badge-active {
+  background: rgba(66, 230, 181, 0.12);
+  color: #42e6b5;
+  border: 1px solid rgba(66, 230, 181, 0.3);
+}
+
+.status-badge-revoked {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.4);
+}
+
+/* Permissions Pill Group */
+.team-perms-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.perm-pill {
+  font-size: 0.65rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: 4px;
+  background: #131f30;
+  border: 1px solid #25384a;
+  color: #8fa5b8;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.perm-pill-active {
+  background: rgba(66, 230, 181, 0.1);
+  border-color: rgba(66, 230, 181, 0.4);
+  color: #42e6b5;
+}
+
+.perm-pill:hover:not(:disabled) {
+  border-color: #42e6b5;
+}
+
+.perm-pill:disabled {
+  cursor: default;
+  opacity: 0.8;
+}
+
+/* Row Action Buttons */
+.team-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.team-action-btn {
+  background: transparent;
+  border: 1px solid #25384a;
+  border-radius: 6px;
+  padding: 0.35rem 0.65rem;
+  font-size: 0.725rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #8fa5b8;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+
+.team-action-btn:hover {
+  border-color: #42e6b5;
+  color: #42e6b5;
+}
+
+.team-btn-revoke {
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #f87171;
+}
+
+.team-btn-revoke:hover {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: #ef4444;
+  color: #ef4444;
+}
+
+.team-btn-restore {
+  border-color: rgba(66, 230, 181, 0.4);
+  color: #42e6b5;
+}
+
+.team-btn-restore:hover {
+  background: rgba(66, 230, 181, 0.15);
+  border-color: #42e6b5;
+}
+
+/* Empty or Loading State */
+.team-empty-state {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: #8fa5b8;
+}

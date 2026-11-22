@@ -328,6 +328,27 @@
   margin-top: 0;
 }
 
+.auth-account-switch-btn {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  color: #8aff75;
+  background: transparent;
+  border: 1px solid #234123;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.auth-account-switch-btn:hover:not(:disabled) {
+  border-color: #51d93b;
+}
+
+.auth-account-switch-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .auth-wallet-note {
   color: #77a977;
   font-size: 0.77rem;

@@ -1,7 +1,11 @@
 import { useState } from 'react';
-import { loginUser, registerUser, getSiweNonce, verifySiwe, registerWallet } from '../services/api';
+import { loginUser, registerUser, getSiweNonce, verifySiwe, registerWallet } from '../services/authService';
+import { requestWalletAccounts } from '../services/walletAccounts';
 import { ethers } from 'ethers';
 import NotificationBanner from '../components/NotificationBanner';
+import LoginForm from '../components/Auth/LoginForm';
+import RegisterForm from '../components/Auth/RegisterForm';
+import WalletConnect from '../components/Auth/WalletConnect';
 import './AuthView.css';
 
 const walletRequestErrorMessage = (error) => {
@@ -9,6 +13,10 @@ const walletRequestErrorMessage = (error) => {
     String(error?.code) === '4001' ||
     String(error?.info?.error?.code) === '4001' ||
     String(error?.error?.code) === '4001';
+
+  if (error?.message?.startsWith('No wallet accounts are available')) {
+    return error.message;
+  }
 
   return isRejected
     ? 'Wallet request canceled. No account was created or signed in.'
@@ -37,11 +45,15 @@ const getCompanyNameError = (value) => {
  */
 export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onBack }) {
   const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [authTab, setAuthTab] = useState('email');
+  const [authTab, setAuthTab] = useState('email'); // 'email' | 'wallet'
+  const [workspaceType, setWorkspaceType] = useState('company'); // 'company' | 'individual'
+  const [inviteCode, setInviteCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [company, setCompany] = useState('');
   const [wallet, setWallet] = useState('');
+  const [walletAccounts, setWalletAccounts] = useState([]);
+  const [selectedWalletAddress, setSelectedWalletAddress] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
@@ -50,7 +62,12 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
     setFieldErrors((current) => ({ ...current, [field]: '' }));
   };
 
-  // Standard Email & Password Submit (works without wallet or gas)
+  const resetWalletAccountSelection = () => {
+    setWalletAccounts([]);
+    setSelectedWalletAddress('');
+  };
+
+  // Standard Email & Password Submit
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -86,6 +103,8 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
           password,
           companyName: normalizeCompanyName(company),
           walletAddress: wallet ? wallet.trim() : undefined,
+          workspaceType,
+          inviteCode: inviteCode.trim() || undefined
         });
         onRegisterSuccess(data.token, data.user);
       } else {
@@ -99,13 +118,47 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
     }
   };
 
-  // Web3 sign-in uses the configured admin wallet for admin access.
+  const handleWalletAccountSelection = async () => {
+    setError('');
+    setFieldErrors({});
+
+    const walletProvider = window.ethereum;
+    if (!walletProvider) {
+      setError('MetaMask or Web3 wallet extension was not detected in this browser.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const accounts = await requestWalletAccounts(walletProvider);
+      const availableAccounts = [...new Set(
+        accounts.filter((account) => typeof account === 'string' && ethers.isAddress(account))
+      )];
+      if (availableAccounts.length === 0) {
+        throw new Error('No wallet accounts are available. Choose an account in your wallet and try again.');
+      }
+
+      setWalletAccounts(availableAccounts);
+      setSelectedWalletAddress(availableAccounts[0]);
+    } catch (walletError) {
+      setError(walletRequestErrorMessage(walletError));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Web3 SIWE sign-in and registration
   const handleSiweLogin = async () => {
     setError('');
     setFieldErrors({});
 
     if (!window.ethereum) {
       setError('MetaMask or Web3 wallet extension was not detected in this browser.');
+      return;
+    }
+
+    if (!selectedWalletAddress) {
+      setError('Choose a wallet account before continuing.');
       return;
     }
 
@@ -120,12 +173,23 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
     setLoading(true);
     try {
       let signer;
-      let address;
+      const address = selectedWalletAddress;
+      let provider;
+      let accounts;
       try {
-        const provider = new ethers.BrowserProvider(window.ethereum);
-        await provider.send('eth_requestAccounts', []);
-        signer = await provider.getSigner();
-        address = await signer.getAddress();
+        provider = new ethers.BrowserProvider(window.ethereum);
+        accounts = await provider.send('eth_accounts', []);
+      } catch (walletError) {
+        throw new Error(walletRequestErrorMessage(walletError), { cause: walletError });
+      }
+
+      if (!accounts.some((account) => account.toLowerCase() === address.toLowerCase())) {
+        resetWalletAccountSelection();
+        throw new Error('The selected account is no longer shared with this site. Choose an account again.');
+      }
+
+      try {
+        signer = await provider.getSigner(address);
       } catch (walletError) {
         throw new Error(walletRequestErrorMessage(walletError), { cause: walletError });
       }
@@ -162,7 +226,12 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
         signature
       };
       const verifyData = mode === 'register'
-        ? await registerWallet({ ...payload, companyName: normalizeCompanyName(company) })
+        ? await registerWallet({
+            ...payload,
+            companyName: normalizeCompanyName(company),
+            workspaceType,
+            inviteCode: inviteCode.trim() || undefined
+          })
         : await verifySiwe(payload);
 
       if (mode === 'register') {
@@ -250,7 +319,7 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
               role="tab"
               aria-selected={authTab === 'email'}
               className={`auth-tab ${authTab === 'email' ? 'auth-tab-active' : ''}`}
-              onClick={() => { setAuthTab('email'); setError(''); setFieldErrors({}); }}
+              onClick={() => { setAuthTab('email'); setError(''); setFieldErrors({}); resetWalletAccountSelection(); }}
             >
               Email
             </button>
@@ -259,140 +328,79 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
               role="tab"
               aria-selected={authTab === 'wallet'}
               className={`auth-tab ${authTab === 'wallet' ? 'auth-tab-active' : ''}`}
-              onClick={() => { setAuthTab('wallet'); setError(''); setFieldErrors({}); }}
+              onClick={() => { setAuthTab('wallet'); setError(''); setFieldErrors({}); resetWalletAccountSelection(); }}
             >
               Wallet
             </button>
           </div>
 
+          {/* Conditional Form Render based on authTab and mode */}
           {authTab === 'email' ? (
-            <form noValidate onSubmit={handleSubmit} className="auth-form">
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="auth-email">Email address</label>
-                <input
-                  id="auth-email"
-                  type="email"
-                  className="auth-input"
-                  placeholder="you@company.com"
-                  value={email}
-                  onChange={(e) => { setEmail(e.target.value); clearFieldError('email'); }}
-                  maxLength={254}
-                  autoComplete="email"
-                  aria-invalid={Boolean(fieldErrors.email)}
-                  aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
-                />
-                {fieldErrors.email && <span id="auth-email-error" className="auth-field-error">{fieldErrors.email}</span>}
-              </div>
-
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="auth-password">Password</label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  className="auth-input"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => { setPassword(e.target.value); clearFieldError('password'); }}
-                  minLength={mode === 'register' ? 6 : undefined}
-                  maxLength={mode === 'register' ? 128 : undefined}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
-                />
-                {fieldErrors.password && <span id="auth-password-error" className="auth-field-error">{fieldErrors.password}</span>}
-              </div>
-
-              {mode === 'register' && (
-                <>
-                  <div className="auth-field">
-                    <label className="auth-label" htmlFor="auth-company-email">Company / individual name</label>
-                    <input
-                      id="auth-company-email"
-                      type="text"
-                      className="auth-input"
-                      placeholder="Acme Corp"
-                      value={company}
-                      onChange={(e) => { setCompany(e.target.value); clearFieldError('companyName'); }}
-                      maxLength={100}
-                      aria-invalid={Boolean(fieldErrors.companyName)}
-                      aria-describedby={fieldErrors.companyName ? 'auth-company-email-error' : undefined}
-                    />
-                    {fieldErrors.companyName && <span id="auth-company-email-error" className="auth-field-error">{fieldErrors.companyName}</span>}
-                  </div>
-                  <div className="auth-field">
-                    <label className="auth-label" htmlFor="auth-wallet">Public Ethereum address <span className="auth-optional">Optional</span></label>
-                    <input
-                      id="auth-wallet"
-                      type="text"
-                      className="auth-input"
-                      placeholder="0x..."
-                      value={wallet}
-                      onChange={(e) => { setWallet(e.target.value); clearFieldError('walletAddress'); }}
-                      maxLength={42}
-                      aria-invalid={Boolean(fieldErrors.walletAddress)}
-                      aria-describedby={fieldErrors.walletAddress ? 'auth-wallet-error' : undefined}
-                    />
-                    {fieldErrors.walletAddress && <span id="auth-wallet-error" className="auth-field-error">{fieldErrors.walletAddress}</span>}
-                  </div>
-                </>
-              )}
-
-              <button type="submit" className="auth-btn" disabled={loading}>
-                {loading
-                  ? 'Please wait...'
-                  : mode === 'register' ? 'Create account' : 'Sign in'}
-              </button>
-            </form>
+            mode === 'login' ? (
+              <LoginForm
+                email={email}
+                setEmail={setEmail}
+                password={password}
+                setPassword={setPassword}
+                fieldErrors={fieldErrors}
+                clearFieldError={clearFieldError}
+                loading={loading}
+                onSubmit={handleSubmit}
+              />
+            ) : (
+              <RegisterForm
+                email={email}
+                setEmail={setEmail}
+                password={password}
+                setPassword={setPassword}
+                workspaceType={workspaceType}
+                setWorkspaceType={setWorkspaceType}
+                company={company}
+                setCompany={setCompany}
+                wallet={wallet}
+                setWallet={setWallet}
+                inviteCode={inviteCode}
+                setInviteCode={setInviteCode}
+                fieldErrors={fieldErrors}
+                clearFieldError={clearFieldError}
+                loading={loading}
+                onSubmit={handleSubmit}
+              />
+            )
           ) : (
-            <div className="auth-form">
-              {mode === 'register' && (
-                <div className="auth-field">
-                  <label className="auth-label" htmlFor="auth-company-wallet">Company / individual name</label>
-                  <input
-                    id="auth-company-wallet"
-                    type="text"
-                    className="auth-input"
-                    placeholder="Acme Corp"
-                    value={company}
-                    onChange={(e) => { setCompany(e.target.value); clearFieldError('companyName'); }}
-                    maxLength={100}
-                    aria-invalid={Boolean(fieldErrors.companyName)}
-                    aria-describedby={fieldErrors.companyName ? 'auth-company-wallet-error' : undefined}
-                  />
-                  {fieldErrors.companyName && <span id="auth-company-wallet-error" className="auth-field-error">{fieldErrors.companyName}</span>}
-                </div>
-              )}
-              <p className="auth-wallet-note">
-                {mode === 'register'
-                  ? 'Company names are unique. Invite teammates after registration.'
-                  : 'Only registered wallets can sign in. No transaction or gas fee is required.'}
-              </p>
-              <button
-                type="button"
-                onClick={handleSiweLogin}
-                disabled={loading}
-                className="auth-btn auth-btn-wallet"
-              >
-                {loading
-                  ? mode === 'register' ? 'Registering...' : 'Signing in...'
-                  : mode === 'register' ? 'Register wallet' : 'Continue with wallet'}
-              </button>
-            </div>
+            <WalletConnect
+              mode={mode}
+              workspaceType={workspaceType}
+              setWorkspaceType={setWorkspaceType}
+              company={company}
+              setCompany={setCompany}
+              inviteCode={inviteCode}
+              setInviteCode={setInviteCode}
+              fieldErrors={fieldErrors}
+              clearFieldError={clearFieldError}
+              loading={loading}
+              walletAccounts={walletAccounts}
+              selectedWalletAddress={selectedWalletAddress}
+              setSelectedWalletAddress={setSelectedWalletAddress}
+              onChooseWalletAccount={handleWalletAccountSelection}
+              onSiweSubmit={handleSiweLogin}
+            />
           )}
 
+          {/* Mode Switch Toggle Footer */}
           {authTab === 'wallet' ? (
             <p className="auth-toggle">
               {mode === 'register' ? (
                 <>
                   Already registered?{' '}
-                  <button type="button" className="auth-toggle-btn" onClick={() => { setMode('login'); setError(''); setFieldErrors({}); }}>
+                  <button type="button" className="auth-toggle-btn" onClick={() => { setMode('login'); setError(''); setFieldErrors({}); resetWalletAccountSelection(); }}>
                     Sign in
                   </button>
                 </>
               ) : (
                 <>
                   New organization?{' '}
-                  <button type="button" className="auth-toggle-btn" onClick={() => { setMode('register'); setError(''); setFieldErrors({}); }}>
+                  <button type="button" className="auth-toggle-btn" onClick={() => { setMode('register'); setError(''); setFieldErrors({}); resetWalletAccountSelection(); }}>
                     Register a wallet
                   </button>
                 </>

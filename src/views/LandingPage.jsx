@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import './LandingPage.css';
 import Navbar from '../components/Navbar';
+import AdminDirectory from '../components/Teams/AdminDirectory';
 
 /**
  * LandingPage – shown to ALL visitors (logged-in & logged-out).
@@ -220,6 +222,8 @@ export default function LandingPage({
 }
 
 function AdminLandingPage({ activeCount, onGoToApp, onSelectTab, onLogout }) {
+  const [isDirectoryOpen, setIsDirectoryOpen] = useState(false);
+
   return (
     <div className="landing-root admin-landing-root">
       <Navbar
@@ -227,6 +231,8 @@ function AdminLandingPage({ activeCount, onGoToApp, onSelectTab, onLogout }) {
         setActiveTab={onSelectTab}
         activeCount={activeCount}
         userRole="admin"
+        userTier="tier1_admin"
+        onOpenDirectory={() => setIsDirectoryOpen(true)}
         onLogout={onLogout}
         showHomeButton={false}
       />
@@ -266,6 +272,9 @@ function AdminLandingPage({ activeCount, onGoToApp, onSelectTab, onLogout }) {
           <span>© {new Date().getFullYear()} ChainForger</span>
         </div>
       </footer>
+      {isDirectoryOpen && (
+        <AdminDirectory onClose={() => setIsDirectoryOpen(false)} />
+      )}
     </div>
   );
 }

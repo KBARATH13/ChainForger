@@ -9,13 +9,16 @@ import {
   Shield,
   RefreshCw,
   RotateCw,
-  Trash2
+  Trash2,
+  Lock
 } from 'lucide-react';
 import './NetworkCard.css';
 
 export default function NetworkCard({
   network,
   userRole,
+  userTier,
+  userPermissions,
   onInspect,
   onViewLogs,
   onStop,
@@ -35,6 +38,9 @@ export default function NetworkCard({
   const isStarting = network.status === 'starting';
   const isAdmin = userRole === 'admin';
   const isBusy = Boolean(busyAction);
+
+  const canDelete = userTier !== 'tier3_member' || userPermissions?.canDeleteNetwork !== false;
+  const canRestart = userTier !== 'tier3_member' || userPermissions?.canRestartNetwork !== false;
 
   const category = (network.templateCategory || '').toLowerCase();
   const isPublic = category === 'public' || network.type === 'anvil';
@@ -154,9 +160,9 @@ export default function NetworkCard({
             {isRunning && (
               <button
                 onClick={onStop}
-                disabled={isBusy}
+                disabled={isBusy || !canRestart}
                 className="card-action-btn card-stop-btn"
-                title="Stop network"
+                title={!canRestart ? 'Stop action restricted' : 'Stop network'}
               >
                 {busyAction === 'stop' ? <RefreshCw size={14} className="animate-spin" /> : <StopCircle size={14} />}
                 <span>{busyAction === 'stop' ? 'Stopping...' : 'Stop'}</span>
@@ -164,22 +170,33 @@ export default function NetworkCard({
             )}
             <button
               onClick={onRestart}
-              disabled={isBusy || isStarting}
+              disabled={isBusy || isStarting || !canRestart}
               className="card-action-btn"
-              title="Restart network"
+              title={!canRestart ? 'Restart action restricted' : 'Restart network'}
             >
               {busyAction === 'restart' ? <RefreshCw size={14} className="animate-spin" /> : <RotateCw size={14} />}
               <span>{busyAction === 'restart' ? 'Restarting...' : 'Restart'}</span>
             </button>
-            <button
-              onClick={onDelete}
-              disabled={isBusy}
-              className="card-action-btn card-delete-btn"
-              title="Delete network"
-            >
-              {busyAction === 'delete' ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
-              <span>{busyAction === 'delete' ? 'Deleting...' : 'Delete'}</span>
-            </button>
+            {canDelete ? (
+              <button
+                onClick={onDelete}
+                disabled={isBusy}
+                className="card-action-btn card-delete-btn"
+                title="Delete network"
+              >
+                {busyAction === 'delete' ? <RefreshCw size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                <span>{busyAction === 'delete' ? 'Deleting...' : 'Delete'}</span>
+              </button>
+            ) : (
+              <button
+                disabled
+                className="card-action-btn opacity-40 cursor-not-allowed"
+                title="Network deletion restricted: Tier 2 workspace administrator permission required"
+              >
+                <Lock size={14} className="text-[#f87171]" />
+                <span>Delete (Locked)</span>
+              </button>
+            )}
           </div>
         )}
       </div>

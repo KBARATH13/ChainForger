@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Activity, RefreshCw, PlusCircle } from 'lucide-react';
-import NetworkCard from '../components/NetworkCard';
-import AccountModal from '../components/AccountModal';
-import LogsModal from '../components/LogsModal';
+import NetworkCard from '../components/Networks/NetworkCard';
+import AccountModal from '../components/Data/AccountModal';
+import LogsModal from '../components/Data/LogsModal';
 import NotificationBanner from '../components/NotificationBanner';
-import { deleteNetwork, restartNetwork, stopNetwork } from '../services/api';
+import { deleteNetwork, restartNetwork, stopNetwork } from '../services/networkService';
 import './ActiveNetworksView.css';
 
 export default function ActiveNetworksView({
@@ -13,7 +13,9 @@ export default function ActiveNetworksView({
   error = null,
   onRefresh,
   onDeployClick,
-  userRole
+  userRole,
+  userTier,
+  userPermissions
 }) {
   const [selectedAccountNetwork, setSelectedAccountNetwork] = useState(null);
   const [selectedLogNetwork, setSelectedLogNetwork] = useState(null);
@@ -46,6 +48,7 @@ export default function ActiveNetworksView({
   };
 
   const isAdmin = userRole === 'admin';
+  const canDeploy = userTier !== 'tier3_member' || userPermissions?.canCreateNetwork !== false;
 
   return (
     <div>
@@ -54,11 +57,11 @@ export default function ActiveNetworksView({
         <div>
           <h2 className="networks-title">
             <Activity className="text-[#39ff14]" size={28} />
-            Active Sandbox Networks
+            {isAdmin ? 'Network Explorer' : 'Active Sandbox Networks'}
           </h2>
           <p className="networks-desc">
             {isAdmin
-              ? 'View all network deployments and inspect their states and console logs.'
+              ? 'Inspect account state and operational logs for network deployments across organizations.'
               : 'Manage your EVM networks, inspect states, and monitor console logs.'}
           </p>
         </div>
@@ -73,13 +76,15 @@ export default function ActiveNetworksView({
             <span>Sync</span>
           </button>
 
-          {!isAdmin && <button
-            className="action-btn action-btn-primary"
-            onClick={onDeployClick}
-          >
-            <PlusCircle size={16} />
-            <span>Deploy New Sandbox</span>
-          </button>}
+          {!isAdmin && canDeploy && (
+            <button
+              className="action-btn action-btn-primary"
+              onClick={onDeployClick}
+            >
+              <PlusCircle size={16} />
+              <span>Deploy New Sandbox</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -112,16 +117,18 @@ export default function ActiveNetworksView({
           <h3 className="empty-title">No Active Blockchain Networks</h3>
           <p className="empty-desc">
             {isAdmin
-              ? 'There are no network deployments to display.'
+              ? 'There are no network deployments to inspect.'
               : 'You do not currently have any localized Anvil sandboxes or Docker consortium networks initialized. Create one in seconds.'}
           </p>
-          {!isAdmin && <button
-            className="action-btn action-btn-primary"
-            onClick={onDeployClick}
-          >
-            <PlusCircle size={16} />
-            <span>Deploy Your First Sandbox</span>
-          </button>}
+          {!isAdmin && canDeploy && (
+            <button
+              className="action-btn action-btn-primary"
+              onClick={onDeployClick}
+            >
+              <PlusCircle size={16} />
+              <span>Deploy Your First Sandbox</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -132,6 +139,8 @@ export default function ActiveNetworksView({
             key={network.networkId}
             network={network}
             userRole={userRole}
+            userTier={userTier}
+            userPermissions={userPermissions}
             onInspect={() => setSelectedAccountNetwork(network)}
             onViewLogs={() => setSelectedLogNetwork(network)}
             onStop={() => runNetworkAction(
