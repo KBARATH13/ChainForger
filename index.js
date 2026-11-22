@@ -4,7 +4,8 @@ const cors = require('cors');
 const connectDB = require('./src/config/db');
 
 // Route modules
-const authRoutes = require('./src/routes/authRoutes');
+const authRoutes = require('./src/routes/auth');
+const userRoutes = require('./src/routes/userRoutes');
 const networkRoutes = require('./src/routes/networkRoutes');
 const auditRoutes = require('./src/routes/auditRoutes');
 const rpcRoutes = require('./src/routes/rpcRoutes');
@@ -30,6 +31,7 @@ app.get('/api/health', (req, res) => {
 
 // Mount Route Modules
 app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
 app.use('/api/networks', networkRoutes);
 app.use('/api/audit-logs', auditRoutes);
 app.use('/api/rpc', rpcRoutes);

@@ -336,25 +336,44 @@ class NetworkManager {
 
     if (network.type === 'anvil') {
       network.status = 'stopped';
-      this.appendLog(networkId, 'stdout', `Public virtual network "${networkId}" stopped.`);
+      this.appendLog(networkId, 'stdout', `Public network "${networkId}" stopped.`);
 
-      // Check if any other public network slice is still running or starting
-      const otherActivePublic = Array.from(this.activeNetworks.values()).some(
-        n => n.networkId !== networkId && n.type === 'anvil' && (n.status === 'running' || n.status === 'starting')
-      );
-
-      // Only kill the master anvil process if no other virtual slices require it
-      if (!otherActivePublic && this._masterAnvil && this._masterAnvil.process && !this._masterAnvil.external) {
-        const pid = this._masterAnvil.process.pid;
-        if (pid) {
+      if (network.isVirtualSlice === false && network.process) {
+        const dedicatedProcess = network.process;
+        const pid = dedicatedProcess.pid;
+        if (pid && !dedicatedProcess.killed && dedicatedProcess.exitCode === null) {
           if (process.platform === 'win32') {
             await new Promise(resolve => exec(`taskkill /pid ${pid} /T /F`, () => resolve()));
           } else {
-            try { this._masterAnvil.process.kill('SIGTERM'); } catch (_) {}
+            try {
+              dedicatedProcess.kill('SIGTERM');
+            } catch (err) {
+              this.appendLog(networkId, 'stderr', `Error stopping Anvil process: ${err.message}`);
+            }
           }
         }
-        this._masterAnvil = null;
-        this.appendLog(networkId, 'stdout', `Master Anvil engine terminated as no active public slices remain.`);
+        network.process = null;
+        this.appendLog(networkId, 'stdout', `Dedicated Anvil process for "${networkId}" terminated.`);
+      } else {
+        const otherActivePublicSlices = Array.from(this.activeNetworks.values()).some(
+          n => n.networkId !== networkId &&
+            n.type === 'anvil' &&
+            n.isVirtualSlice !== false &&
+            (n.status === 'running' || n.status === 'starting')
+        );
+
+        if (!otherActivePublicSlices && this._masterAnvil && this._masterAnvil.process && !this._masterAnvil.external) {
+          const pid = this._masterAnvil.process.pid;
+          if (pid) {
+            if (process.platform === 'win32') {
+              await new Promise(resolve => exec(`taskkill /pid ${pid} /T /F`, () => resolve()));
+            } else {
+              try { this._masterAnvil.process.kill('SIGTERM'); } catch (_) {}
+            }
+          }
+          this._masterAnvil = null;
+          this.appendLog(networkId, 'stdout', `Master Anvil engine terminated as no active public slices remain.`);
+        }
       }
     } else if ((network.type === 'docker' || network.type === 'geth') && network.container) {
       try {
@@ -453,7 +472,7 @@ class NetworkManager {
   async hydrateFromDatabase() {
     if (!Deployment.db || Deployment.db.readyState !== 1) return;
     try {
-      const records = await Deployment.find({ status: { $in: ['running', 'starting'] } });
+      const records = await Deployment.find();
       for (const rec of records) {
         if (!this.activeNetworks.has(rec.networkId)) {
           this.activeNetworks.set(rec.networkId, {
@@ -498,6 +517,8 @@ class NetworkManager {
     const toDelete = [];
 
     for (const [networkId, net] of this.activeNetworks.entries()) {
+      if (net.status !== 'running' && net.status !== 'starting') continue;
+
       if (net.type === 'docker' || net.type === 'geth' || net.containerId) {
         if (!dockerAvailable) continue;
 

@@ -50,11 +50,56 @@ const UserSchema = new mongoose.Schema(
       enum: ['admin', 'developer', 'auditor'],
       default: 'developer'
     },
+    tier: {
+      type: String,
+      enum: ['tier1_admin', 'tier2_owner', 'tier3_member'],
+      default: 'tier2_owner'
+    },
+    workspaceType: {
+      type: String,
+      enum: ['company', 'individual'],
+      default: 'company'
+    },
+    workspaceOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+      index: true
+    },
+    membershipStatus: {
+      type: String,
+      enum: ['active', 'suspended', 'revoked'],
+      default: 'active',
+      index: true
+    },
+    permissions: {
+      canCreateNetwork: {
+        type: Boolean,
+        default: false
+      },
+      canDeleteNetwork: {
+        type: Boolean,
+        default: false
+      },
+      canRestartNetwork: {
+        type: Boolean,
+        default: true
+      },
+      canViewLogs: {
+        type: Boolean,
+        default: true
+      }
+    },
     apiKey: {
       type: String,
       unique: true,
       index: true,
       default: () => `cfg_live_${crypto.randomBytes(24).toString('hex')}`
+    },
+    inviteCode: {
+      type: String,
+      sparse: true,
+      index: true
     }
   },
   {
@@ -92,6 +137,12 @@ UserSchema.methods.generateNonce = function () {
 UserSchema.methods.rotateApiKey = function () {
   this.apiKey = `cfg_live_${crypto.randomBytes(24).toString('hex')}`;
   return this.apiKey;
+};
+
+// Instance method to generate invite code
+UserSchema.methods.generateInviteCode = function () {
+  this.inviteCode = `CFG-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  return this.inviteCode;
 };
 
 module.exports = mongoose.model('User', UserSchema);

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const networkManager = require('../services/networkManager');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requirePermission } = require('../middleware/auth');
 
 const canAccessNetwork = (req, res, networkId) => {
   const network = networkManager.getNetwork(networkId);
@@ -39,7 +39,7 @@ router.get('/quota', authenticate, async (req, res) => {
 /**
  * POST /api/networks/deploy
  */
-router.post('/deploy', authenticate, requireRole('developer'), async (req, res) => {
+router.post('/deploy', authenticate, requireRole('developer'), requirePermission('canCreateNetwork'), async (req, res) => {
   try {
     const {
       networkId,
@@ -144,7 +144,7 @@ router.post('/:networkId/restart', authenticate, requireRole('developer'), async
   }
 });
 
-router.delete('/:networkId', authenticate, requireRole('developer'), async (req, res) => {
+router.delete('/:networkId', authenticate, requireRole('developer'), requirePermission('canDeleteNetwork'), async (req, res) => {
   const { networkId } = req.params;
   if (!canAccessNetwork(req, res, networkId)) return;
   try {
