@@ -1,6 +1,5 @@
 // Public network utilities (Anvil)
-// Provides functions for resolving the Anvil executable, spawning the Master Anvil Engine,
-// and multiplexing virtual tenant network slices on top of it.
+// Provides functions for resolving the Anvil executable and managing isolated Anvil processes.
 
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -71,30 +70,44 @@ function getAnvilConfig(networkRecord, blockTime) {
   };
 }
 
-function canShareAnvil(existingConfig, requestedConfig) {
-  return Boolean(
-    existingConfig &&
-    existingConfig.chainId === requestedConfig.chainId &&
-    existingConfig.blockTime === requestedConfig.blockTime &&
-    existingConfig.balance === requestedConfig.balance
-  );
-}
-
 function buildAnvilArgs(networkRecord, blockTime) {
   const config = getAnvilConfig(networkRecord, blockTime);
   const targetPort = Number(networkRecord.port) || 8545;
   const args = [
     '--port', String(targetPort),
     '--chain-id', String(config.chainId),
-    '--host', '0.0.0.0',
+    '--host', '127.0.0.1',
     '--balance', String(config.balance)
   ];
 
+  const gas = networkRecord.gasParameters || {};
+  if (gas.blockGasLimit !== undefined && gas.blockGasLimit !== null) {
+    const limit = String(gas.blockGasLimit);
+    if ((typeof gas.blockGasLimit === 'number' && !Number.isSafeInteger(gas.blockGasLimit)) ||
+        !/^\d+$/.test(limit) || BigInt(limit) === 0n || BigInt(limit) > 0xffffffffffffffffn) {
+      const error = new Error('gasParameters.blockGasLimit must be a positive 64-bit integer.');
+      error.statusCode = 400;
+      throw error;
+    }
+    args.push('--gas-limit', limit);
+  }
+  if (gas.baseFee !== undefined && gas.baseFee !== null) {
+    const fee = Number(gas.baseFee);
+    const validType = typeof gas.baseFee === 'number' ||
+      (typeof gas.baseFee === 'string' && /^\d+$/.test(gas.baseFee));
+    if (!validType || !Number.isSafeInteger(fee) || fee < 0) {
+      const error = new Error('gasParameters.baseFee must be a non-negative integer in gwei.');
+      error.statusCode = 400;
+      throw error;
+    }
+    args.push('--base-fee', (BigInt(fee) * 1000000000n).toString());
+  }
+
   if (networkRecord.statePath) {
     if (fs.existsSync(networkRecord.statePath)) {
-      args.push('--state', networkRecord.statePath);
+      args.push('--load-state', networkRecord.statePath);
     }
-    args.push('--dump-state', networkRecord.statePath);
+    args.push('--dump-state', networkRecord.statePath, '--state-interval', '5');
   }
 
   if (config.blockTime > 0) {
@@ -102,6 +115,65 @@ function buildAnvilArgs(networkRecord, blockTime) {
   }
 
   return args;
+}
+
+function getRpcStatePath(statePath) {
+  return `${statePath}.rpc-state`;
+}
+
+async function callAnvilRpc(rpcUrl, method, params = []) {
+  const response = await fetch(rpcUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    signal: AbortSignal.timeout(10000)
+  });
+  const payload = await response.json();
+  if (!response.ok || payload.error) {
+    throw new Error(payload.error?.message || `Anvil RPC ${method} failed with HTTP ${response.status}.`);
+  }
+  return payload.result;
+}
+
+async function loadAnvilSnapshot(networkRecord) {
+  if (!networkRecord.statePath) return false;
+  const snapshotPath = getRpcStatePath(networkRecord.statePath);
+
+  let snapshot;
+  try {
+    const snapshotContents = await fs.promises.readFile(snapshotPath, 'utf8');
+    snapshot = JSON.parse(snapshotContents);
+  } catch (err) {
+    if (err.code === 'ENOENT') return false;
+    throw new Error(`Could not read the saved Anvil snapshot for "${networkRecord.networkId}": ${err.message}`, { cause: err });
+  }
+
+  if (typeof snapshot !== 'string' || !snapshot.startsWith('0x')) {
+    throw new Error(`Saved Anvil snapshot for "${networkRecord.networkId}" has an invalid format.`);
+  }
+
+  await callAnvilRpc(networkRecord.directRpcUrl, 'anvil_loadState', [snapshot]);
+  return true;
+}
+
+async function saveAnvilSnapshot(networkRecord) {
+  if (!networkRecord.statePath) return;
+
+  const snapshot = await callAnvilRpc(networkRecord.directRpcUrl, 'anvil_dumpState');
+  if (typeof snapshot !== 'string' || !snapshot.startsWith('0x')) {
+    throw new Error(`Anvil returned an invalid state snapshot for "${networkRecord.networkId}".`);
+  }
+
+  const snapshotPath = getRpcStatePath(networkRecord.statePath);
+  const temporaryPath = `${snapshotPath}.${process.pid}.tmp`;
+  await fs.promises.mkdir(path.dirname(snapshotPath), { recursive: true });
+  try {
+    await fs.promises.writeFile(temporaryPath, JSON.stringify(snapshot), 'utf8');
+    await fs.promises.rename(temporaryPath, snapshotPath);
+  } catch (err) {
+    await fs.promises.unlink(temporaryPath).catch(() => {});
+    throw new Error(`Could not persist the Anvil snapshot for "${networkRecord.networkId}": ${err.message}`, { cause: err });
+  }
 }
 
 function isPortAvailable(port) {
@@ -122,70 +194,39 @@ async function findAvailablePort(startPort) {
   throw new Error(`No available RPC port found at or above ${firstPort}.`);
 }
 
+function isAnvilStateCompatibilityError(error) {
+  const message = String(error?.message || error || '');
+  return /failed to parse json file|SerializableTransactionType|invalid value.*--state|data did not match any variant/i.test(message);
+}
+
+async function quarantineIncompatibleState(networkRecord) {
+  if (!networkRecord.statePath) return null;
+  try {
+    await fs.promises.access(networkRecord.statePath);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupPath = `${networkRecord.statePath}.incompatible-${timestamp}`;
+  await fs.promises.rename(networkRecord.statePath, backupPath);
+  networkRecord.quarantinedStatePath = backupPath;
+  return backupPath;
+}
+
 /**
- * Spawn a Foundry Anvil process or share a master with matching chain settings.
+ * Spawn an isolated Foundry Anvil process for one logical network.
  * @param {object} networkManager - Instance of NetworkManager.
  * @param {object} networkRecord - Network record.
  * @param {object} options - Options such as blockTime.
  */
-async function spawnAnvilProcess(networkManager, networkRecord, { blockTime } = {}) {
+async function spawnAnvilProcessAttempt(networkManager, networkRecord, { blockTime } = {}) {
   const requestedPort = Number(networkRecord.port) || 8545;
-  const requestedConfig = getAnvilConfig(networkRecord, blockTime);
-  const currentMaster = networkManager._masterAnvil;
-  const hasActiveMaster = currentMaster && (
-    currentMaster.external ||
-    (currentMaster.process && !currentMaster.process.killed && currentMaster.process.exitCode === null)
-  );
-  let shouldRegisterMaster = false;
-
-  if (hasActiveMaster && canShareAnvil(currentMaster.config, requestedConfig)) {
-    networkRecord.process = currentMaster.process;
-    networkRecord.port = currentMaster.port || requestedPort;
-    networkRecord.isVirtualSlice = true;
-    networkRecord.directRpcUrl = `http://127.0.0.1:${networkRecord.port}`;
-    networkManager.appendLog(
-      networkRecord.networkId,
-      'stdout',
-      `Attached virtual slice "${networkRecord.networkId}" to Master Anvil Engine on port ${networkRecord.port}.`
-    );
-    return networkRecord.process;
-  }
-
-  if (hasActiveMaster) {
-    networkRecord.isVirtualSlice = false;
-  } else {
-    const isExistingAnvil = await isAnvilRunningAt(requestedPort);
-    if (isExistingAnvil) {
-      const externalMaster = {
-        process: null,
-        port: requestedPort,
-        external: true,
-        config: DEFAULT_ANVIL_CONFIG
-      };
-      networkManager._masterAnvil = externalMaster;
-
-      if (canShareAnvil(externalMaster.config, requestedConfig)) {
-        networkRecord.process = null;
-        networkRecord.isVirtualSlice = true;
-        networkRecord.directRpcUrl = `http://127.0.0.1:${requestedPort}`;
-        networkManager.appendLog(
-          networkRecord.networkId,
-          'stdout',
-          `Reusing active Master Anvil Engine detected on port ${requestedPort} for virtual slice "${networkRecord.networkId}".`
-        );
-        return null;
-      }
-
-      networkRecord.isVirtualSlice = false;
-    } else {
-      networkRecord.isVirtualSlice = true;
-      shouldRegisterMaster = true;
-    }
-  }
-
   const targetPort = await findAvailablePort(requestedPort);
   networkRecord.port = targetPort;
   networkRecord.directRpcUrl = `http://127.0.0.1:${targetPort}`;
+  networkRecord.isVirtualSlice = false;
   if (targetPort !== requestedPort) {
     networkManager.appendLog(
       networkRecord.networkId,
@@ -208,23 +249,32 @@ async function spawnAnvilProcess(networkManager, networkRecord, { blockTime } = 
     }
 
     networkRecord.process = child;
-    if (shouldRegisterMaster) {
-      networkManager._masterAnvil = {
-        process: child,
-        port: targetPort,
-        external: false,
-        config: requestedConfig
-      };
-    }
     let hasStarted = false;
     let stderrBuffer = '';
+
+    const completeStartup = async () => {
+      if (hasStarted) return;
+      hasStarted = true;
+      try {
+        const restored = await loadAnvilSnapshot(networkRecord);
+        if (restored) {
+          networkManager.appendLog(
+            networkRecord.networkId,
+            'stdout',
+            `Restored the latest Anvil snapshot for "${networkRecord.networkId}".`
+          );
+        }
+        resolve(child);
+      } catch (err) {
+        reject(err);
+      }
+    };
 
     child.stdout.on('data', (data) => {
       const text = data.toString();
       networkManager.appendLog(networkRecord.networkId, 'stdout', text);
       if (!hasStarted && (text.includes('Listening on') || text.includes('0.0.0.0:') || text.includes('127.0.0.1:'))) {
-        hasStarted = true;
-        resolve(child);
+        completeStartup();
       }
     });
 
@@ -249,9 +299,6 @@ async function spawnAnvilProcess(networkManager, networkRecord, { blockTime } = 
       if (networkRecord.status === 'running' || networkRecord.status === 'starting') {
         networkRecord.status = 'stopped';
       }
-      if (networkManager._masterAnvil && networkManager._masterAnvil.process === child) {
-        networkManager._masterAnvil = null;
-      }
       if (!hasStarted) {
         let detailedError = exitMsg;
         const trimmed = stderrBuffer.trim();
@@ -270,8 +317,7 @@ async function spawnAnvilProcess(networkManager, networkRecord, { blockTime } = 
     setTimeout(() => {
       if (!hasStarted) {
         if (child && !child.killed && child.exitCode === null) {
-          hasStarted = true;
-          resolve(child);
+          completeStartup();
         } else {
           reject(new Error('Anvil startup timed out or process did not start properly.'));
         }
@@ -280,11 +326,40 @@ async function spawnAnvilProcess(networkManager, networkRecord, { blockTime } = 
   });
 }
 
+async function spawnAnvilProcess(networkManager, networkRecord, options = {}) {
+  try {
+    return await spawnAnvilProcessAttempt(networkManager, networkRecord, options);
+  } catch (err) {
+    if (!isAnvilStateCompatibilityError(err)) throw err;
+
+    const backupPath = await quarantineIncompatibleState(networkRecord);
+    if (!backupPath) throw err;
+
+    const rpcSnapshotExists = await fs.promises.access(getRpcStatePath(networkRecord.statePath))
+      .then(() => true)
+      .catch(() => false);
+    const warning = rpcSnapshotExists
+      ? `Anvil state "${networkRecord.statePath}" was incompatible with the installed Foundry version. The original was preserved at "${backupPath}" and recovery is being retried from the RPC snapshot.`
+      : `Anvil state "${networkRecord.statePath}" is malformed or incompatible with the installed Foundry version. The original was preserved at "${backupPath}", but no RPC snapshot was available. A fresh managed state is being started; the original requires manual recovery.`;
+    networkRecord.error = warning;
+    networkManager.appendLog(networkRecord.networkId, 'stderr', warning);
+    console.warn(`[NetworkManager] ${warning}`);
+
+    const child = await spawnAnvilProcessAttempt(networkManager, networkRecord, options);
+    networkRecord.stateWasRebuilt = !rpcSnapshotExists;
+    return child;
+  }
+}
+
 module.exports = {
   resolveAnvilExecutable,
   spawnAnvilProcess,
   isAnvilRunningAt,
   buildAnvilArgs,
-  canShareAnvil,
-  findAvailablePort
+  findAvailablePort,
+  getRpcStatePath,
+  isAnvilStateCompatibilityError,
+  quarantineIncompatibleState,
+  loadAnvilSnapshot,
+  saveAnvilSnapshot
 };

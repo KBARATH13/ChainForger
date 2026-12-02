@@ -1,8 +1,7 @@
-// Consortium network utilities (Validator set)
-// This module currently reuses the private network Docker spawning logic.
-// Future enhancements can add validator-specific configuration.
+// Consortium deployments use the same isolated multi-node topology engine as
+// private networks, with consensus constrained to Besu IBFT 2.0 by the runtime.
 
-const { spawnDockerContainer } = require('./privateNetwork'); // Reuse implementation
+const { spawnDockerContainer } = require('./privateNetwork');
 
 module.exports = { spawnDockerContainer };
 

@@ -33,53 +33,47 @@ const authenticate = async (req, res, next) => {
     return res.status(401).json({ success: false, error: 'Invalid or expired token.' });
   }
 
-  // Instant Revocation Check for Tier 3 members
-  const tier = getUserTier(decoded);
-  let membershipStatus = decoded.membershipStatus || 'active';
-  let permissions = decoded.permissions;
-
-  // Real-time database check for Tier 3 members to enforce instant revocation
-  if (tier === 'tier3_member') {
-    try {
-      const liveUser = await User.findById(decoded.id).select('membershipStatus permissions tier workspaceOwnerId');
-      if (!liveUser || liveUser.membershipStatus === 'revoked') {
-        return res.status(403).json({
-          success: false,
-          error: 'Access Revoked: Your access has been revoked by the workspace administrator.'
-        });
-      }
-      membershipStatus = liveUser.membershipStatus;
-      permissions = liveUser.permissions;
-    } catch (_) {
-      // In case of transient DB error, fall back to decoded token status
-    }
+  let liveUser;
+  try {
+    liveUser = await User.findById(decoded.id)
+      .select('membershipStatus permissions tier role workspaceType workspaceOwnerId companyName walletAddress');
+  } catch (err) {
+    console.error('[Authentication] Live membership verification failed:', err.message);
+    return res.status(503).json({ success: false, error: 'Unable to verify live workspace membership.' });
   }
 
-  if (membershipStatus === 'revoked') {
+  if (!liveUser || liveUser.membershipStatus !== 'active') {
     return res.status(403).json({
       success: false,
-      error: 'Access Revoked: Your access has been revoked by the workspace administrator.'
+      error: liveUser?.membershipStatus === 'revoked'
+        ? 'Access Revoked: Your access has been revoked by the workspace administrator.'
+        : 'Workspace access is not active.'
     });
   }
 
-  const isOwner = tier === 'tier2_owner' || decoded.role === 'admin';
+  const tier = getUserTier(liveUser);
+  const permissions = liveUser.permissions;
+  const isOwner = tier === 'tier2_owner' || liveUser.role === 'admin';
   const effectivePermissions = permissions || {
     canCreateNetwork: isOwner,
     canDeleteNetwork: isOwner,
+    canStopNetwork: true,
     canRestartNetwork: true,
     canViewLogs: true
   };
 
   req.user = {
     id: String(decoded.id),
-    role: decoded.role,
+    role: liveUser.role,
     tier,
-    workspaceType: decoded.workspaceType || 'company',
-    workspaceOwnerId: decoded.workspaceOwnerId ? String(decoded.workspaceOwnerId) : (isOwner ? String(decoded.id) : null),
-    membershipStatus,
+    workspaceType: liveUser.workspaceType || 'company',
+    workspaceOwnerId: liveUser.workspaceOwnerId
+      ? String(liveUser.workspaceOwnerId)
+      : (isOwner ? String(decoded.id) : null),
+    membershipStatus: liveUser.membershipStatus,
     permissions: effectivePermissions,
-    companyName: decoded.companyName,
-    walletAddress: decoded.walletAddress
+    companyName: liveUser.companyName,
+    walletAddress: liveUser.walletAddress
   };
   req.authMethod = 'jwt';
   return next();
@@ -130,6 +124,11 @@ const requirePermission = (permissionKey) => {
     }
 
     if (req.user.permissions && req.user.permissions[permissionKey] === true) {
+      return next();
+    }
+    if (permissionKey === 'canStopNetwork' &&
+        req.user.permissions?.canStopNetwork === undefined &&
+        req.user.permissions?.canRestartNetwork === true) {
       return next();
     }
 

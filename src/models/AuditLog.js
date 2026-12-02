@@ -7,6 +7,10 @@ const AuditLogSchema = new mongoose.Schema(
       required: true,
       index: true
     },
+    workspaceOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
     contractAddress: {
       type: String,
       lowercase: true,
@@ -32,6 +36,10 @@ const AuditLogSchema = new mongoose.Schema(
     blockNumber: {
       type: Number,
       required: true
+    },
+    blockHash: {
+      type: String,
+      default: ''
     },
     transactionHash: {
       type: String,

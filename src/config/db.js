@@ -7,6 +7,21 @@ const connectDB = async () => {
     const conn = await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 5000
     });
+    try {
+      const RpcGatewaySession = require('../models/RpcGatewaySession');
+      const indexes = await RpcGatewaySession.collection.indexes();
+      const ttlExpiryIndex = indexes.find((index) =>
+        index.name === 'expiresAt_1' && index.expireAfterSeconds !== undefined
+      );
+      if (ttlExpiryIndex) {
+        await RpcGatewaySession.collection.dropIndex(ttlExpiryIndex.name);
+        console.log('[Database] Removed legacy gateway-session TTL index.');
+      }
+    } catch (err) {
+      if (err.codeName !== 'NamespaceNotFound') {
+        console.warn(`[Database Warning] Could not migrate gateway session expiry index: ${err.message}`);
+      }
+    }
     console.log(`[Database] MongoDB Connected: ${conn.connection.host}/${conn.connection.name}`);
     return conn;
   } catch (err) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { ethers } = require('ethers');
+const crypto = require('crypto');
 const User = require('../../models/User');
 const { generateToken } = require('../../utils/token');
 const getUserTier = require('../../utils/userTier');
@@ -45,14 +46,45 @@ router.post('/register', async (req, res) => {
       });
     }
 
-    const existingUser = await User.findOne({ email: normalizedEmail }).select('+password');
+    const existingUser = await User.findOne({ email: normalizedEmail })
+      .select('+password +inviteTokenHash +inviteExpiresAt');
     if (existingUser) {
-      // If user was pre-invited as Tier 3 member of this workspace, activate their account and set password!
-      if (existingUser.tier === 'tier3_member' && existingUser.companyNameKey === normalizedCompanyName.toLowerCase()) {
+      if (existingUser.membershipStatus === 'revoked') {
+        return res.status(403).json({
+          success: false,
+          error: 'This account is revoked and cannot be reactivated through registration. Ask the workspace owner to restore it.'
+        });
+      }
+      // Pre-invited email accounts require the one-time activation code issued to the workspace owner.
+      if (existingUser.tier === 'tier3_member' && existingUser.membershipStatus === 'invited') {
+        const activationCode = typeof inviteCode === 'string' ? inviteCode.trim() : '';
+        const activationHash = crypto.createHash('sha256').update(activationCode).digest('hex');
+        if (!activationCode || !existingUser.inviteTokenHash ||
+            existingUser.inviteTokenHash !== activationHash ||
+            !existingUser.inviteExpiresAt || existingUser.inviteExpiresAt.getTime() < Date.now() ||
+            existingUser.companyName.trim().toLowerCase() !== normalizedCompanyName.toLowerCase()) {
+          return res.status(403).json({
+            success: false,
+            error: 'A valid, unexpired invitation activation code for this workspace is required.'
+          });
+        }
         existingUser.password = password;
         existingUser.membershipStatus = 'active';
+        existingUser.inviteTokenHash = undefined;
+        existingUser.inviteExpiresAt = undefined;
         if (walletAddress && !existingUser.walletAddress && ethers.isAddress(walletAddress)) {
-          existingUser.walletAddress = walletAddress.toLowerCase();
+          const normalizedWallet = walletAddress.toLowerCase();
+          const walletOwner = await User.findOne({
+            walletAddress: normalizedWallet,
+            _id: { $ne: existingUser._id }
+          });
+          if (walletOwner) {
+            return res.status(409).json({
+              success: false,
+              error: 'This wallet address is already linked to another user account.'
+            });
+          }
+          existingUser.walletAddress = normalizedWallet;
         }
         await existingUser.save();
         const token = generateToken(existingUser);
@@ -120,6 +152,7 @@ router.post('/register', async (req, res) => {
           permissions: {
             canCreateNetwork: false,
             canDeleteNetwork: false,
+            canStopNetwork: true,
             canRestartNetwork: true,
             canViewLogs: true
           }
@@ -179,6 +212,7 @@ router.post('/register', async (req, res) => {
       permissions: {
         canCreateNetwork: true,
         canDeleteNetwork: true,
+        canStopNetwork: true,
         canRestartNetwork: true,
         canViewLogs: true
       }
@@ -257,6 +291,7 @@ router.post('/login', async (req, res) => {
     const permissions = user.permissions || {
       canCreateNetwork: isOwner,
       canDeleteNetwork: isOwner,
+      canStopNetwork: true,
       canRestartNetwork: true,
       canViewLogs: true
     };

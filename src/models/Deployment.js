@@ -14,6 +14,11 @@ const DeploymentSchema = new mongoose.Schema(
       enum: ['public', 'private', 'consortium'],
       default: 'public'
     },
+    deploymentMethod: {
+      type: String,
+      enum: ['quick', 'advanced'],
+      default: 'advanced'
+    },
     // Runtime execution driver: 'anvil', 'docker', 'geth'
     type: {
       type: String,
@@ -42,6 +47,10 @@ const DeploymentSchema = new mongoose.Schema(
       ref: 'User',
       required: false
     },
+    workspaceOwnerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    },
     companyName: {
       type: String,
       trim: true
@@ -54,6 +63,19 @@ const DeploymentSchema = new mongoose.Schema(
       type: String,
       default: null
     },
+    topology: {
+      type: mongoose.Schema.Types.Mixed
+    },
+    topologyVersion: {
+      type: Number,
+      default: 0
+    },
+    validatorSignerCount: {
+      type: Number
+    },
+    dataVolume: {
+      type: String
+    },
     // Participant Scaling for Private / Consortium
     participantCount: {
       type: Number,
@@ -64,6 +86,12 @@ const DeploymentSchema = new mongoose.Schema(
         nodeId: String,
         address: String,
         role: { type: String, enum: ['validator', 'signer', 'observer', 'gateway'], default: 'validator' },
+        enodePublicKey: String,
+        dataPath: String,
+        p2pPort: Number,
+        containerName: String,
+        containerId: String,
+        containerIp: String,
         port: Number
       }
     ],
@@ -71,7 +99,8 @@ const DeploymentSchema = new mongoose.Schema(
     nativeCurrency: {
       name: { type: String, default: 'Ethereum' },
       symbol: { type: String, default: 'ETH' },
-      faucetInitialFunding: { type: Number, default: 10000 }
+      faucetInitialFunding: { type: Number, default: 10000 },
+      scope: String
     },
     // Dual-Token Layer: FT (ERC20)
     tokenSettings: {
@@ -81,6 +110,13 @@ const DeploymentSchema = new mongoose.Schema(
       decimals: { type: Number, default: 18 },
       initialSupply: { type: Number, default: 0 }
     },
+    contractAddresses: {
+      baseRBAC: String,
+      auditVault: String,
+      customToken: String,
+      chainForgerNFT: String
+    },
+    autoStart: Boolean,
     // Dual-Token Layer: NFT (ERC721)
     nftSettings: {
       enabled: { type: Boolean, default: false },
@@ -93,13 +129,12 @@ const DeploymentSchema = new mongoose.Schema(
     gasParameters: {
       blockGasLimit: { type: String, default: '30000000' },
       baseFee: { type: Number, default: 0 },
-      zeroGasMode: { type: Boolean, default: false }
+      zeroGasMode: { type: Boolean, default: false },
+      minimumGasPriceWei: String,
+      scope: String
     },
     // Consortium & Interop Rules
-    interopRules: {
-      crossModulePermissions: { type: Boolean, default: false },
-      quorumPercentage: { type: Number, default: 66 }
-    },
+    interopRules: mongoose.Schema.Types.Mixed,
     statePath: {
       type: String
     },

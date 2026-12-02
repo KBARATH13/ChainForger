@@ -38,12 +38,24 @@ const UserSchema = new mongoose.Schema(
       type: String,
       lowercase: true,
       trim: true,
-      index: true,
+      unique: true,
       sparse: true
     },
     nonce: {
       type: String,
       default: () => crypto.randomBytes(16).toString('hex')
+    },
+    nonceExpiresAt: {
+      type: Date,
+      default: () => new Date(Date.now() + 5 * 60 * 1000)
+    },
+    inviteTokenHash: {
+      type: String,
+      select: false
+    },
+    inviteExpiresAt: {
+      type: Date,
+      select: false
     },
     role: {
       type: String,
@@ -68,7 +80,7 @@ const UserSchema = new mongoose.Schema(
     },
     membershipStatus: {
       type: String,
-      enum: ['active', 'suspended', 'revoked'],
+      enum: ['active', 'invited', 'suspended', 'revoked'],
       default: 'active',
       index: true
     },
@@ -80,6 +92,10 @@ const UserSchema = new mongoose.Schema(
       canDeleteNetwork: {
         type: Boolean,
         default: false
+      },
+      canStopNetwork: {
+        type: Boolean,
+        default: true
       },
       canRestartNetwork: {
         type: Boolean,
@@ -130,7 +146,15 @@ UserSchema.methods.comparePassword = async function (candidatePassword) {
 // Instance method to regenerate SIWE nonce
 UserSchema.methods.generateNonce = function () {
   this.nonce = crypto.randomBytes(16).toString('hex');
+  this.nonceExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
   return this.nonce;
+};
+
+UserSchema.methods.generateInviteToken = function () {
+  const token = `CFG-INV-${crypto.randomBytes(18).toString('hex').toUpperCase()}`;
+  this.inviteTokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  this.inviteExpiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  return token;
 };
 
 // Instance method to rotate API key

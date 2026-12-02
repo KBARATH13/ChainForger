@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-only-secret';
-const { requireTier } = require('../src/middleware/auth');
+const { requirePermission, requireTier } = require('../src/middleware/auth');
 
 const checkTier = (tier) => {
   let statusCode = null;
@@ -64,4 +64,27 @@ test('only Tier 2 owners can pass the team mutation guard', () => {
   assert.equal(checkOwnerOnly('tier1_admin'), false);
   assert.equal(checkOwnerOnly('tier3_member'), false);
   assert.equal(checkOwnerOnly('tier2_owner'), true);
+});
+
+test('stop and restart permissions are evaluated independently for members', () => {
+  const checkPermission = (permissionKey, permissions) => {
+    let passed = false;
+    requirePermission(permissionKey)(
+      { user: { tier: 'tier3_member', permissions } },
+      {
+        status: () => ({ json: () => {} })
+      },
+      () => { passed = true; }
+    );
+    return passed;
+  };
+
+  assert.equal(checkPermission('canStopNetwork', {
+    canStopNetwork: true,
+    canRestartNetwork: false
+  }), true);
+  assert.equal(checkPermission('canRestartNetwork', {
+    canStopNetwork: true,
+    canRestartNetwork: false
+  }), false);
 });

@@ -3,12 +3,15 @@ const router = express.Router();
 const { ethers } = require('ethers');
 const indexer = require('../services/indexer');
 const networkManager = require('../services/networkManager');
-const { authenticate, requireRole } = require('../middleware/auth');
+const { authenticate, requireRole, requirePermission } = require('../middleware/auth');
+const { verifyWorkspaceUser, canAccessWorkspaceNetwork } = require('../middleware/workspaceAccess');
+
+router.use(authenticate, (req, res, next) => verifyWorkspaceUser(req, res, next));
 
 /**
  * GET /api/audit-logs
  */
-router.get('/', authenticate, async (req, res) => {
+router.get('/', requirePermission('canViewLogs'), async (req, res) => {
   try {
     const { networkId, limit } = req.query;
     if (networkId !== undefined && typeof networkId !== 'string') {
@@ -22,14 +25,16 @@ router.get('/', authenticate, async (req, res) => {
     let visibleNetworkIds = networkId;
     if (req.user.role !== 'admin') {
       if (networkId) {
-        const network = networkManager.getNetwork(networkId);
-        if (!network || !req.user.companyName || network.companyName !== req.user.companyName) {
+        const network = await networkManager.getNetworkForAccess(networkId);
+        if (!canAccessWorkspaceNetwork(req.user, network)) {
           return res.status(404).json({ success: false, error: `Network "${networkId}" not found.` });
         }
       } else {
-        visibleNetworkIds = req.user.companyName
-          ? networkManager.getActiveNetworks(req.user.companyName).map((network) => network.networkId)
-          : [];
+        await networkManager.hydrateFromDatabase();
+        await networkManager.resolveWorkspaceOwners();
+        visibleNetworkIds = networkManager.getActiveNetworks()
+          .filter((network) => canAccessWorkspaceNetwork(req.user, network))
+          .map((network) => network.networkId);
       }
     }
 
@@ -43,7 +48,7 @@ router.get('/', authenticate, async (req, res) => {
 /**
  * POST /api/audit-logs/indexer/start
  */
-router.post('/indexer/start', authenticate, requireRole('developer'), async (req, res) => {
+router.post('/indexer/start', requireRole('developer'), async (req, res) => {
   try {
     const { networkId, auditVaultAddress } = req.body;
 
@@ -54,12 +59,12 @@ router.post('/indexer/start', authenticate, requireRole('developer'), async (req
       });
     }
 
-    const network = networkManager.getNetwork(networkId);
-    if (!network || !req.user.companyName || network.companyName !== req.user.companyName) {
+    const network = await networkManager.getNetworkForAccess(networkId);
+    if (!canAccessWorkspaceNetwork(req.user, network)) {
       return res.status(404).json({ success: false, error: `Network "${networkId}" not found.` });
     }
 
-    await indexer.startIndexing(networkId, network.rpcUrl, auditVaultAddress);
+    await indexer.startIndexing(networkId, network.directRpcUrl, auditVaultAddress);
 
     return res.json({
       success: true,

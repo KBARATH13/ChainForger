@@ -2,10 +2,20 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const { ethers } = require('ethers');
+const { SiweMessage } = require('siwe');
 const User = require('../models/User');
 const { authenticate, requireRole, requireTier } = require('../middleware/auth');
 const { generateToken } = require('../utils/token');
 const getUserTier = require('../utils/userTier');
+const workspaceOwnerIdFor = (user) =>
+  user.tier === 'tier2_owner' || user.role === 'admin'
+    ? String(user.id || user._id)
+    : String(user.workspaceOwnerId || '');
+
+const ownsWorkspaceMember = (actor, member) => {
+  const ownerId = workspaceOwnerIdFor(actor);
+  return Boolean(ownerId) && String(member.workspaceOwnerId || '') === ownerId;
+};
 
 /**
  * POST /refresh
@@ -69,6 +79,7 @@ router.get('/profile', authenticate, async (req, res) => {
         permissions: user.permissions || {
           canCreateNetwork: tier !== 'tier3_member',
           canDeleteNetwork: tier !== 'tier3_member',
+          canStopNetwork: true,
           canRestartNetwork: true,
           canViewLogs: true
         },
@@ -113,16 +124,16 @@ router.post('/api-key/rotate', authenticate, async (req, res) => {
 router.get('/team', authenticate, requireTier('tier1_admin', 'tier2_owner', 'tier3_member'), async (req, res) => {
   try {
     const isPlatformAdmin = req.user.tier === 'tier1_admin';
-    const team = await User.find(isPlatformAdmin ? {} : { companyName: req.user.companyName })
+    const ownerId = workspaceOwnerIdFor(req.user);
+    const team = await User.find(isPlatformAdmin ? {} : {
+      $or: [{ _id: ownerId }, { workspaceOwnerId: ownerId }]
+    })
       .select(isPlatformAdmin
         ? 'email companyName walletAddress role tier workspaceType workspaceOwnerId membershipStatus createdAt'
         : 'email companyName walletAddress role tier workspaceType workspaceOwnerId membershipStatus permissions createdAt')
       .sort({ createdAt: -1 });
 
-    const owner = isPlatformAdmin ? null : await User.findOne({
-      companyNameKey: req.user.companyName.toLowerCase(),
-      $or: [{ isOrganizationOwner: true }, { tier: 'tier2_owner' }]
-    });
+    const owner = isPlatformAdmin ? null : await User.findById(ownerId);
 
     let workspaceInviteCode = owner?.inviteCode;
     if (!workspaceInviteCode && owner) {
@@ -150,6 +161,7 @@ router.get('/team', authenticate, requireTier('tier1_admin', 'tier2_owner', 'tie
           sanitizedMember.permissions = member.permissions || {
             canCreateNetwork: member.tier !== 'tier3_member',
             canDeleteNetwork: member.tier !== 'tier3_member',
+            canStopNetwork: true,
             canRestartNetwork: true,
             canViewLogs: true
           };
@@ -203,12 +215,16 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
     }
 
     const normalizedEmail = email ? email.trim().toLowerCase() : null;
+    if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, error: 'A valid collaborator email is required.' });
+    }
+    const workspaceOwnerId = workspaceOwnerIdFor(req.user);
 
     // Check if wallet is already registered
     if (normalizedWallet) {
       const existingWalletUser = await User.findOne({ walletAddress: normalizedWallet });
       if (existingWalletUser) {
-        if (existingWalletUser.companyNameKey !== req.user.companyName.toLowerCase()) {
+        if (!ownsWorkspaceMember(req.user, existingWalletUser)) {
           return res.status(400).json({
             success: false,
             error: 'This wallet address is already associated with another workspace.'
@@ -218,10 +234,17 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
         const isAuditor = role === 'auditor';
         existingWalletUser.role = role;
         existingWalletUser.tier = 'tier3_member';
-        existingWalletUser.membershipStatus = 'active';
+        if (existingWalletUser.membershipStatus === 'revoked') {
+          return res.status(409).json({
+            success: false,
+            error: 'This member is revoked. Restore the account explicitly before changing invitation permissions.'
+          });
+        }
+        existingWalletUser.membershipStatus = existingWalletUser.membershipStatus || 'invited';
         existingWalletUser.permissions = {
           canCreateNetwork: isAuditor ? false : Boolean(permissions.canCreateNetwork),
           canDeleteNetwork: isAuditor ? false : Boolean(permissions.canDeleteNetwork),
+          canStopNetwork: permissions.canStopNetwork !== false,
           canRestartNetwork: permissions.canRestartNetwork !== false,
           canViewLogs: permissions.canViewLogs !== false
         };
@@ -247,7 +270,7 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
     if (normalizedEmail) {
       const existingUser = await User.findOne({ email: normalizedEmail });
       if (existingUser) {
-        if (existingUser.companyNameKey !== req.user.companyName.toLowerCase()) {
+        if (!ownsWorkspaceMember(req.user, existingUser)) {
           return res.status(400).json({
             success: false,
             error: 'A user with this email address already belongs to another workspace.'
@@ -257,11 +280,20 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
         const isAuditor = role === 'auditor';
         existingUser.role = role;
         existingUser.tier = 'tier3_member';
-        existingUser.membershipStatus = 'active';
+        if (existingUser.membershipStatus === 'revoked') {
+          return res.status(409).json({
+            success: false,
+            error: 'This member is revoked. Restore the account explicitly before changing invitation permissions.'
+          });
+        }
+        const activationToken = existingUser.membershipStatus === 'invited'
+          ? existingUser.generateInviteToken()
+          : null;
         if (normalizedWallet) existingUser.walletAddress = normalizedWallet;
         existingUser.permissions = {
           canCreateNetwork: isAuditor ? false : Boolean(permissions.canCreateNetwork),
           canDeleteNetwork: isAuditor ? false : Boolean(permissions.canDeleteNetwork),
+          canStopNetwork: permissions.canStopNetwork !== false,
           canRestartNetwork: permissions.canRestartNetwork !== false,
           canViewLogs: permissions.canViewLogs !== false
         };
@@ -277,14 +309,15 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
             role: existingUser.role,
             tier: existingUser.tier,
             membershipStatus: existingUser.membershipStatus,
-            permissions: existingUser.permissions
+            permissions: existingUser.permissions,
+            activationCode: activationToken
           }
         });
       }
     }
 
     const targetEmail = normalizedEmail || `${normalizedWallet}@chainforger.eth`;
-    const tempPassword = crypto.randomBytes(8).toString('hex');
+    const tempPassword = crypto.randomBytes(24).toString('hex');
     const isAuditor = role === 'auditor';
     const newUser = await User.create({
       email: targetEmail,
@@ -296,15 +329,18 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
       role,
       tier: 'tier3_member', // Invited users are Tier 3 Collaborators
       workspaceType: workspaceType || req.user.workspaceType || 'company',
-      workspaceOwnerId: req.user.tier === 'tier2_owner' ? req.user.id : req.user.workspaceOwnerId,
-      membershipStatus: 'active',
+      workspaceOwnerId,
+      membershipStatus: 'invited',
       permissions: {
         canCreateNetwork: isAuditor ? false : Boolean(permissions.canCreateNetwork),
         canDeleteNetwork: isAuditor ? false : Boolean(permissions.canDeleteNetwork),
+        canStopNetwork: permissions.canStopNetwork !== false,
         canRestartNetwork: permissions.canRestartNetwork !== false,
         canViewLogs: permissions.canViewLogs !== false
       }
     });
+    const activationToken = normalizedEmail ? newUser.generateInviteToken() : null;
+    await newUser.save();
 
     return res.status(201).json({
       success: true,
@@ -321,7 +357,7 @@ router.post('/team/invite', authenticate, requireTier('tier2_owner'), async (req
         workspaceType: newUser.workspaceType,
         membershipStatus: newUser.membershipStatus,
         permissions: newUser.permissions,
-        tempPassword: normalizedEmail ? tempPassword : null
+        activationCode: activationToken
       }
     });
   } catch (err) {
@@ -340,7 +376,7 @@ router.post('/team/:id/permissions', authenticate, requireTier('tier2_owner'), a
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
-    if (targetUser.companyName !== req.user.companyName) {
+    if (!ownsWorkspaceMember(req.user, targetUser)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Cannot edit members of another workspace.' });
     }
 
@@ -348,7 +384,7 @@ router.post('/team/:id/permissions', authenticate, requireTier('tier2_owner'), a
       return res.status(400).json({ success: false, error: 'Cannot alter permissions of a workspace administrator.' });
     }
 
-    const { canCreateNetwork, canDeleteNetwork, canRestartNetwork, canViewLogs } = req.body;
+    const { canCreateNetwork, canDeleteNetwork, canStopNetwork, canRestartNetwork, canViewLogs } = req.body;
 
     const isAuditor = targetUser.role === 'auditor';
 
@@ -358,6 +394,7 @@ router.post('/team/:id/permissions', authenticate, requireTier('tier2_owner'), a
     if (canDeleteNetwork !== undefined) {
       targetUser.permissions.canDeleteNetwork = isAuditor ? false : Boolean(canDeleteNetwork);
     }
+    if (canStopNetwork !== undefined) targetUser.permissions.canStopNetwork = Boolean(canStopNetwork);
     if (canRestartNetwork !== undefined) targetUser.permissions.canRestartNetwork = Boolean(canRestartNetwork);
     if (canViewLogs !== undefined) targetUser.permissions.canViewLogs = Boolean(canViewLogs);
 
@@ -384,7 +421,7 @@ router.post('/team/:id/revoke', authenticate, requireTier('tier2_owner'), async 
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
-    if (targetUser.companyName !== req.user.companyName) {
+    if (!ownsWorkspaceMember(req.user, targetUser)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Cannot revoke members of another workspace.' });
     }
 
@@ -395,6 +432,8 @@ router.post('/team/:id/revoke', authenticate, requireTier('tier2_owner'), async 
     targetUser.membershipStatus = 'revoked';
     targetUser.permissions.canCreateNetwork = false;
     targetUser.permissions.canDeleteNetwork = false;
+    targetUser.permissions.canStopNetwork = false;
+    targetUser.permissions.canRestartNetwork = false;
     await targetUser.save();
 
     return res.json({
@@ -418,7 +457,7 @@ router.post('/team/:id/restore', authenticate, requireTier('tier2_owner'), async
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
-    if (targetUser.companyName !== req.user.companyName) {
+    if (!ownsWorkspaceMember(req.user, targetUser)) {
       return res.status(403).json({ success: false, error: 'Forbidden: Cannot restore members of another workspace.' });
     }
 
@@ -436,22 +475,27 @@ router.post('/team/:id/restore', authenticate, requireTier('tier2_owner'), async
 });
 
 /**
- * POST /link-wallet
- * Allows an authenticated user to bind their Web3 Ethereum wallet address to their profile
+ * POST /link-wallet/nonce
+ * Generates a one-time SIWE nonce for linking a wallet to the authenticated account
  */
-router.post('/link-wallet', authenticate, async (req, res) => {
+router.post('/link-wallet/nonce', authenticate, async (req, res) => {
   try {
-    const { walletAddress } = req.body;
-    if (!walletAddress || !ethers.isAddress(walletAddress)) {
-      return res.status(400).json({ success: false, error: 'A valid Ethereum wallet address is required.' });
-    }
-    const normalizedAddress = walletAddress.trim().toLowerCase();
-    const existing = await User.findOne({ walletAddress: normalizedAddress });
-    if (existing && String(existing._id) !== String(req.user.id)) {
-      return res.status(409).json({
-        success: false,
-        error: 'This wallet address is already linked to another user account.'
-      });
+    const { walletAddress } = req.body || {};
+    if (walletAddress !== undefined) {
+      if (typeof walletAddress !== 'string' || !ethers.isAddress(walletAddress)) {
+        return res.status(400).json({ success: false, error: 'A valid wallet address is required.' });
+      }
+      const normalizedAddress = walletAddress.trim().toLowerCase();
+      const existingWallet = await User.findOne({
+        walletAddress: normalizedAddress,
+        _id: { $ne: req.user.id }
+      }).select('_id');
+      if (existingWallet) {
+        return res.status(409).json({
+          success: false,
+          error: 'This wallet address is already linked to another user account.'
+        });
+      }
     }
 
     const user = await User.findById(req.user.id);
@@ -459,7 +503,76 @@ router.post('/link-wallet', authenticate, async (req, res) => {
       return res.status(404).json({ success: false, error: 'User not found.' });
     }
 
+    const nonce = user.generateNonce();
+    await user.save();
+    return res.json({ success: true, nonce });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /link-wallet
+ * Binds a wallet after the authenticated user proves ownership with SIWE
+ */
+router.post('/link-wallet', authenticate, async (req, res) => {
+  try {
+    const { walletAddress, message, signature } = req.body;
+    if (!walletAddress || !ethers.isAddress(walletAddress) ||
+        typeof message !== 'string' || !message ||
+        typeof signature !== 'string' || !signature) {
+      return res.status(400).json({
+        success: false,
+        error: 'A valid wallet address, SIWE message, and signature are required.'
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'User not found.' });
+    }
+    if (!user.nonce || !user.nonceExpiresAt || user.nonceExpiresAt.getTime() < Date.now()) {
+      return res.status(401).json({ success: false, error: 'Invalid or expired wallet-link challenge.' });
+    }
+
+    const normalizedAddress = walletAddress.trim().toLowerCase();
+    const existing = await User.findOne({
+      walletAddress: normalizedAddress,
+      _id: { $ne: req.user.id }
+    }).select('_id');
+    if (existing) {
+      return res.status(409).json({
+        success: false,
+        error: 'This wallet address is already linked to another user account.'
+      });
+    }
+
+    const configuredOrigin = req.get('origin') || process.env.SIWE_ORIGIN;
+    let origin;
+    try {
+      origin = new URL(configuredOrigin).origin;
+    } catch {
+      return res.status(401).json({ success: false, error: 'A trusted SIWE Origin header is required.' });
+    }
+
+    try {
+      const siwe = new SiweMessage(message);
+      const verified = await siwe.verify({
+        signature,
+        domain: new URL(origin).host,
+        nonce: user.nonce
+      });
+      if (!verified?.success ||
+          siwe.address.toLowerCase() !== normalizedAddress ||
+          siwe.uri !== origin) {
+        throw new Error('Wallet signature verification failed.');
+      }
+    } catch (err) {
+      return res.status(401).json({ success: false, error: err.message });
+    }
+
     user.walletAddress = normalizedAddress;
+    user.generateNonce();
     await user.save();
 
     return res.json({
@@ -468,6 +581,12 @@ router.post('/link-wallet', authenticate, async (req, res) => {
       walletAddress: normalizedAddress
     });
   } catch (err) {
+    if (err?.code === 11000 && err?.keyPattern?.walletAddress) {
+      return res.status(409).json({
+        success: false,
+        error: 'This wallet address is already linked to another user account.'
+      });
+    }
     return res.status(500).json({ success: false, error: err.message });
   }
 });

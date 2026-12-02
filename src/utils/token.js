@@ -12,6 +12,7 @@ const generateToken = (user) => {
   const permissions = user.permissions || {
     canCreateNetwork: isOwner,
     canDeleteNetwork: isOwner,
+    canStopNetwork: true,
     canRestartNetwork: true,
     canViewLogs: true
   };

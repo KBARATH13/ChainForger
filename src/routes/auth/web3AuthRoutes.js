@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { ethers } = require('ethers');
 const crypto = require('crypto');
+const { SiweMessage } = require('siwe');
 const User = require('../../models/User');
 const { generateToken } = require('../../utils/token');
 const getUserTier = require('../../utils/userTier');
@@ -15,6 +16,38 @@ const findCompany = (companyName) =>
   User.findOne({ companyName: new RegExp(`^${escapeRegex(companyName)}$`, 'i') });
 const isDuplicateCompanyName = (err) =>
   err?.code === 11000 && err.keyPattern?.companyNameKey === 1;
+
+async function verifySignedChallenge(req, message, signature, expectedAddress, expectedNonce) {
+  const configuredOrigin = req.get('origin') || process.env.SIWE_ORIGIN;
+  if (!configuredOrigin) {
+    throw new Error('A trusted SIWE Origin header is required.');
+  }
+  let origin;
+  try {
+    origin = new URL(configuredOrigin).origin;
+  } catch {
+    throw new Error('The SIWE Origin header is invalid.');
+  }
+  const expectedDomain = new URL(origin).host;
+  const siwe = new SiweMessage(message);
+  const verified = await siwe.verify({
+    signature,
+    domain: expectedDomain,
+    nonce: expectedNonce
+  });
+  if (!verified?.success || siwe.address.toLowerCase() !== expectedAddress.toLowerCase()) {
+    throw new Error('Cryptographic signature verification failed.');
+  }
+  if (siwe.uri !== origin) {
+    throw new Error('The SIWE URI does not match the requesting origin.');
+  }
+  const issuedAt = new Date(siwe.issuedAt);
+  if (!Number.isFinite(issuedAt.getTime()) ||
+      issuedAt.getTime() > Date.now() + 60_000 ||
+      issuedAt.getTime() < Date.now() - PENDING_NONCE_TTL_MS) {
+    throw new Error('The SIWE challenge is too old or was issued in the future.');
+  }
+}
 
 /**
  * GET /api/auth/nonce
@@ -32,7 +65,11 @@ router.get('/nonce', async (req, res) => {
 
     let nonce;
     if (user) {
-      nonce = user.nonce;
+      if (!['active', 'invited'].includes(user.membershipStatus)) {
+        return res.status(403).json({ success: false, error: 'Workspace access is not active.' });
+      }
+      nonce = user.generateNonce();
+      await user.save();
     } else {
       nonce = crypto.randomBytes(16).toString('hex');
       pendingNonces.set(normalizedAddress, {
@@ -62,17 +99,6 @@ const web3LoginHandler = async (req, res) => {
     }
 
     const normalizedAddress = address.toLowerCase();
-    let recoveredAddress;
-    try {
-      recoveredAddress = ethers.verifyMessage(message, signature).toLowerCase();
-    } catch {
-      return res.status(401).json({ success: false, error: 'Cryptographic signature verification failed.' });
-    }
-
-    if (recoveredAddress !== normalizedAddress) {
-      return res.status(401).json({ success: false, error: 'Cryptographic signature verification failed.' });
-    }
-
     const configuredAdminWallet = process.env.ADMIN_WALLET_ADDRESS;
     if (configuredAdminWallet && !ethers.isAddress(configuredAdminWallet)) {
       console.error('[Auth Error] ADMIN_WALLET_ADDRESS is not a valid Ethereum address.');
@@ -83,8 +109,17 @@ const web3LoginHandler = async (req, res) => {
     const nonceMatch = typeof message === 'string' && message.match(/^Nonce:\s*(\S+)\s*$/m);
 
     if (user) {
-      if (!nonceMatch || nonceMatch[1] !== user.nonce) {
+      if (!nonceMatch || nonceMatch[1] !== user.nonce ||
+          !user.nonceExpiresAt || user.nonceExpiresAt.getTime() < Date.now()) {
         return res.status(401).json({ success: false, error: 'Invalid or expired SIWE nonce.' });
+      }
+      try {
+        await verifySignedChallenge(req, message, signature, normalizedAddress, user.nonce);
+      } catch (err) {
+        return res.status(401).json({ success: false, error: err.message });
+      }
+      if (user.membershipStatus === 'invited') {
+        user.membershipStatus = 'active';
       }
       user.generateNonce();
       if (configuredAdminWallet?.toLowerCase() === normalizedAddress) {
@@ -100,7 +135,12 @@ const web3LoginHandler = async (req, res) => {
         pendingNonces.delete(normalizedAddress);
         return res.status(401).json({ success: false, error: 'Invalid or expired SIWE nonce.' });
       }
-
+      try {
+        await verifySignedChallenge(req, message, signature, normalizedAddress, pendingNonce.nonce);
+      } catch (err) {
+        pendingNonces.delete(normalizedAddress);
+        return res.status(401).json({ success: false, error: err.message });
+      }
       pendingNonces.delete(normalizedAddress);
       return res.status(404).json({
         success: false,
@@ -120,6 +160,7 @@ const web3LoginHandler = async (req, res) => {
     const permissions = user.permissions || {
       canCreateNetwork: isOwner,
       canDeleteNetwork: isOwner,
+      canStopNetwork: true,
       canRestartNetwork: true,
       canViewLogs: true
     };
@@ -170,17 +211,6 @@ const walletRegistrationHandler = async (req, res) => {
     }
 
     const normalizedAddress = address.toLowerCase();
-    let recoveredAddress;
-    try {
-      recoveredAddress = ethers.verifyMessage(message, signature).toLowerCase();
-    } catch {
-      return res.status(401).json({ success: false, error: 'Cryptographic signature verification failed.' });
-    }
-
-    if (recoveredAddress !== normalizedAddress) {
-      return res.status(401).json({ success: false, error: 'Cryptographic signature verification failed.' });
-    }
-
     const configuredAdminWallet = process.env.ADMIN_WALLET_ADDRESS;
     if (configuredAdminWallet && !ethers.isAddress(configuredAdminWallet)) {
       console.error('[Auth Error] ADMIN_WALLET_ADDRESS is not a valid Ethereum address.');
@@ -194,12 +224,26 @@ const walletRegistrationHandler = async (req, res) => {
       pendingNonces.delete(normalizedAddress);
       return res.status(401).json({ success: false, error: 'Invalid or expired SIWE nonce.' });
     }
+    try {
+      await verifySignedChallenge(req, message, signature, normalizedAddress, pendingNonce.nonce);
+    } catch (err) {
+      pendingNonces.delete(normalizedAddress);
+      return res.status(401).json({ success: false, error: err.message });
+    }
     pendingNonces.delete(normalizedAddress);
 
     const existingWallet = await User.findOne({ walletAddress: normalizedAddress });
     if (existingWallet) {
-      // If this wallet was pre-invited as Tier 3 member of this workspace, activate it!
-      if (existingWallet.tier === 'tier3_member' && existingWallet.companyNameKey === normalizedCompanyName.toLowerCase()) {
+      if (existingWallet.membershipStatus === 'revoked') {
+        return res.status(403).json({
+          success: false,
+          error: 'This wallet account is revoked and cannot be reactivated through registration.'
+        });
+      }
+      // Signature verification proves ownership of a specifically pre-invited wallet.
+      if (existingWallet.tier === 'tier3_member' &&
+          existingWallet.membershipStatus === 'invited' &&
+          existingWallet.companyName.toLowerCase() === normalizedCompanyName.toLowerCase()) {
         existingWallet.membershipStatus = 'active';
         await existingWallet.save();
         const token = generateToken(existingWallet);
@@ -253,6 +297,7 @@ const walletRegistrationHandler = async (req, res) => {
           permissions: {
             canCreateNetwork: false,
             canDeleteNetwork: false,
+            canStopNetwork: true,
             canRestartNetwork: true,
             canViewLogs: true
           }
@@ -302,6 +347,7 @@ const walletRegistrationHandler = async (req, res) => {
       permissions: {
         canCreateNetwork: true,
         canDeleteNetwork: true,
+        canStopNetwork: true,
         canRestartNetwork: true,
         canViewLogs: true
       }
