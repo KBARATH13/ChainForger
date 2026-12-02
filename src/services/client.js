@@ -1,3 +1,5 @@
+import { clearStoredWalletSessions } from './walletSessionStorage';
+
 /**
  * ChainForger Base HTTP & Auth Client
  * Manages API base URL, auth token storage, auto-expiration, and 401 interception.
@@ -46,6 +48,7 @@ export const setAuthToken = (token) => {
     localStorage.setItem('cfg_token', token);
   } else {
     localStorage.removeItem('cfg_token');
+    clearStoredWalletSessions();
   }
 };
 
@@ -88,6 +91,7 @@ export const getAuthPermissions = () => {
   return payload.permissions || {
     canCreateNetwork: true,
     canDeleteNetwork: true,
+    canStopNetwork: true,
     canRestartNetwork: true,
     canViewLogs: true
   };

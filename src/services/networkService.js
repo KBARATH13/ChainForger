@@ -116,6 +116,32 @@ export async function fetchNetworkLogs(networkId) {
   return data.logs;
 }
 
+export async function createWalletGatewaySession(networkId, previousSessionId, walletAddress) {
+  const res = await authFetch(`${API_BASE_URL}/networks/${networkId}/wallet-session`, {
+    method: 'POST',
+    body: JSON.stringify({
+      ...(previousSessionId ? { previousSessionId } : {}),
+      walletAddress
+    })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to prepare MetaMask gateway access');
+  }
+  return data.session;
+}
+
+export async function revokeWalletGatewaySession(sessionId) {
+  const res = await authFetch(`${API_BASE_URL}/networks/wallet-session/${sessionId}`, {
+    method: 'DELETE'
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to disconnect MetaMask gateway access');
+  }
+  return data;
+}
+
 /**
  * Starts event indexing daemon for a network
  */

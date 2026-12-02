@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Activity, RefreshCw, PlusCircle } from 'lucide-react';
 import NetworkCard from '../components/Networks/NetworkCard';
 import AccountModal from '../components/Data/AccountModal';
 import LogsModal from '../components/Data/LogsModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import NotificationBanner from '../components/NotificationBanner';
 import { deleteNetwork, restartNetwork, stopNetwork } from '../services/networkService';
 import './ActiveNetworksView.css';
@@ -22,12 +23,9 @@ export default function ActiveNetworksView({
   const [busyAction, setBusyAction] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [actionSuccess, setActionSuccess] = useState(null);
+  const [pendingAction, setPendingAction] = useState(null);
 
-  const runNetworkAction = async (networkId, action, confirmMessage, actionFn) => {
-    if (!window.confirm(confirmMessage)) {
-      return;
-    }
-
+  const runNetworkAction = async ({ networkId, action, actionFn }) => {
     setBusyAction({ networkId, action });
     setActionError(null);
     setActionSuccess(null);
@@ -44,7 +42,29 @@ export default function ActiveNetworksView({
       setActionError(err.message || `Failed to ${action} network ${networkId}`);
     } finally {
       setBusyAction(null);
+      setPendingAction(null);
     }
+  };
+
+  const requestNetworkAction = (networkId, action, actionFn) => {
+    const copy = {
+      stop: {
+        title: `Stop ${networkId}?`,
+        message: 'Containers will stop and the deployment bridge will be removed. Managed chain state remains in its retained volume.',
+        confirmLabel: 'Stop network'
+      },
+      restart: {
+        title: `Restart ${networkId}?`,
+        message: 'ChainForger will stop the current runtime and recreate the recorded topology from its persisted configuration and state.',
+        confirmLabel: 'Restart network'
+      },
+      delete: {
+        title: `Delete ${networkId}?`,
+        message: 'This removes the deployment containers and database record. Managed state is retained for one calendar month; this action does not delete unrelated resources.',
+        confirmLabel: 'Delete network'
+      }
+    }[action];
+    setPendingAction({ networkId, action, actionFn, ...copy });
   };
 
   const isAdmin = userRole === 'admin';
@@ -143,28 +163,38 @@ export default function ActiveNetworksView({
             userPermissions={userPermissions}
             onInspect={() => setSelectedAccountNetwork(network)}
             onViewLogs={() => setSelectedLogNetwork(network)}
-            onStop={() => runNetworkAction(
+            onStop={() => requestNetworkAction(
               network.networkId,
               'stop',
-              `Are you sure you want to stop network "${network.networkId}"?`,
               stopNetwork
             )}
-            onRestart={() => runNetworkAction(
+            onRestart={() => requestNetworkAction(
               network.networkId,
               'restart',
-              `Restart network "${network.networkId}"?`,
               restartNetwork
             )}
-            onDelete={() => runNetworkAction(
+            onDelete={() => requestNetworkAction(
               network.networkId,
               'delete',
-              `Delete network "${network.networkId}"? This will stop it and remove its deployment record.`,
               deleteNetwork
             )}
             busyAction={busyAction?.networkId === network.networkId ? busyAction.action : null}
           />
         ))}
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        title={pendingAction?.title}
+        message={pendingAction?.message}
+        confirmLabel={pendingAction?.confirmLabel}
+        danger={pendingAction?.action === 'delete'}
+        busy={Boolean(busyAction)}
+        onCancel={() => {
+          if (!busyAction) setPendingAction(null);
+        }}
+        onConfirm={() => pendingAction && runNetworkAction(pendingAction)}
+      />
 
       {/* Account Inspector Modal */}
       {selectedAccountNetwork && (

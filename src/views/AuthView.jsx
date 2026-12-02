@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { loginUser, registerUser, getSiweNonce, verifySiwe, registerWallet } from '../services/authService';
-import { requestWalletAccounts } from '../services/walletAccounts';
+import { normalizeWalletAccounts, requestWalletAccounts } from '../services/walletAccounts';
 import { ethers } from 'ethers';
 import NotificationBanner from '../components/NotificationBanner';
 import LoginForm from '../components/Auth/LoginForm';
@@ -131,9 +131,7 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
     setLoading(true);
     try {
       const accounts = await requestWalletAccounts(walletProvider);
-      const availableAccounts = [...new Set(
-        accounts.filter((account) => typeof account === 'string' && ethers.isAddress(account))
-      )];
+      const availableAccounts = normalizeWalletAccounts(accounts);
       if (availableAccounts.length === 0) {
         throw new Error('No wallet accounts are available. Choose an account in your wallet and try again.');
       }
@@ -173,7 +171,7 @@ export default function AuthView({ onSuccess, onRegisterSuccess = onSuccess, onB
     setLoading(true);
     try {
       let signer;
-      const address = selectedWalletAddress;
+      const address = ethers.getAddress(selectedWalletAddress);
       let provider;
       let accounts;
       try {

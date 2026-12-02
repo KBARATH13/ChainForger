@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import LandingPage from './views/LandingPage';
 import AuthView from './views/AuthView';
 import Navbar from './components/Navbar';
@@ -6,6 +6,7 @@ import ActiveNetworksView from './views/ActiveNetworksView';
 import NetworkConfigView from './views/NetworkConfigView';
 import TeamModal from './components/Teams/TeamModal';
 import AdminDirectory from './components/Teams/AdminDirectory';
+import ProfileView from './views/ProfileView';
 import { fetchActiveNetworks } from './services/networkService';
 import { getAuthRole, getAuthTier, getAuthPermissions, getAuthToken, setAuthToken } from './services/client';
 import './App.css';
@@ -33,6 +34,7 @@ export default function App() {
   });
 
   const [networks, setNetworks] = useState([]);
+  const [deploymentInProgress, setDeploymentInProgress] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [isLoggedIn, setIsLoggedIn] = useState(!!getAuthToken());
@@ -41,6 +43,7 @@ export default function App() {
   const [userPermissions, setUserPermissions] = useState(getAuthPermissions());
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   const [isAdminDirectoryOpen, setIsAdminDirectoryOpen] = useState(false);
+  const networkLoadState = useRef({ inFlight: false, pending: false });
 
   const navigatePage = (newPage) => {
     setPage(newPage);
@@ -54,18 +57,6 @@ export default function App() {
 
   /* ── On mount: ensure auth state matches storage ── */
   useEffect(() => {
-    if (getAuthToken()) {
-      setIsLoggedIn(true);
-      setUserRole(getAuthRole());
-      setUserTier(getAuthTier());
-      setUserPermissions(getAuthPermissions());
-    } else {
-      setIsLoggedIn(false);
-      setUserRole(null);
-      setUserTier(null);
-      setUserPermissions(null);
-    }
-
     const handleUnauthorized = () => {
       setIsLoggedIn(false);
       setUserRole(null);
@@ -81,24 +72,49 @@ export default function App() {
 
   /* ── Poll networks every 4 s when on the dashboard ── */
   const loadNetworks = async () => {
+    const loadState = networkLoadState.current;
+    if (loadState.inFlight) {
+      loadState.pending = true;
+      return;
+    }
+
+    loadState.inFlight = true;
     setLoading(true);
     try {
       const data = await fetchActiveNetworks(true);
-      setNetworks(data);
-      setError(null);
+      if (!loadState.pending) {
+        setNetworks(data);
+        setError(null);
+      }
     } catch (err) {
-      setError(err.message || 'Cannot connect to ChainForger backend');
+      if (!loadState.pending) {
+        setError(err.message || 'Cannot connect to ChainForger backend');
+      }
     } finally {
-      setLoading(false);
+      loadState.inFlight = false;
+      if (loadState.pending) {
+        loadState.pending = false;
+        void loadNetworks();
+      } else {
+        setLoading(false);
+      }
     }
   };
+  const loadNetworksRef = useRef(loadNetworks);
+  useEffect(() => {
+    loadNetworksRef.current = loadNetworks;
+  });
 
   useEffect(() => {
-    if (page !== 'dashboard') return;
-    loadNetworks();
-    const interval = setInterval(loadNetworks, 4000);
-    return () => clearInterval(interval);
-  }, [page]);
+    if (page !== 'dashboard' || activeTab === 'profile') return;
+    const refreshNetworks = () => loadNetworksRef.current();
+    const initialLoad = setTimeout(refreshNetworks, 0);
+    const interval = setInterval(refreshNetworks, 4000);
+    return () => {
+      clearTimeout(initialLoad);
+      clearInterval(interval);
+    };
+  }, [page, activeTab]);
 
   /* ── Auth callbacks ── */
   const handleAuthSuccess = (token, user) => {
@@ -144,7 +160,7 @@ export default function App() {
         <Navbar
           activeTab={activeTab}
           setActiveTab={handleDashboardNavigation}
-          activeCount={networks.length}
+          activeCount={networks.filter((network) => network.status !== 'starting').length}
           userRole={userRole}
           userTier={userTier}
           userPermissions={userPermissions}
@@ -156,9 +172,12 @@ export default function App() {
             ? () => setIsAdminDirectoryOpen(true)
             : undefined}
           onLogout={handleLogout}
+          deploymentInProgress={deploymentInProgress}
         />
         <main className="main-content">
-          {activeTab === 'active' || userRole === 'admin' ? (
+          {activeTab === 'profile' ? (
+            <ProfileView />
+          ) : activeTab === 'active' || userRole === 'admin' ? (
             <ActiveNetworksView
               networks={networks}
               loading={loading}
@@ -171,7 +190,16 @@ export default function App() {
             />
           ) : (
             <NetworkConfigView
-              onDeploySuccess={() => { loadNetworks(); handleDashboardNavigation('active'); }}
+              onDeployStart={() => setDeploymentInProgress(true)}
+              onDeployEnd={() => setDeploymentInProgress(false)}
+              onDeploySuccess={(network) => {
+                setNetworks((current) => [
+                  ...current.filter((item) => item.networkId !== network.networkId),
+                  network
+                ]);
+                handleDashboardNavigation('active');
+                loadNetworks();
+              }}
               userPermissions={userPermissions}
               userTier={userTier}
             />

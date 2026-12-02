@@ -1,4 +1,3 @@
-import React from 'react';
 import { Network } from 'lucide-react';
 import './ConsortiumNetwork.css';
 
@@ -12,32 +11,34 @@ export default function ConsortiumNetwork({ formData, setFormData }) {
       <div className="template-badge consortium-badge">
         <Network size={14} /> CONSORTIUM HYBRID CUSTOMIZER
       </div>
+      <div className="config-input-group mt-4">
+        <label className="config-input-label">Consensus Engine</label>
+        <select className="config-input-field" value="clique" disabled>
+          <option value="clique">Geth Clique PoA</option>
+        </select>
+      </div>
 
       <div className="form-two-col mt-4">
         <div className="config-input-group">
           <label className="config-input-label">Hybrid Composition Mode</label>
           <select
             className="config-input-field"
-            value={formData.hybridMode}
-            onChange={(e) => updateField('hybridMode', e.target.value)}
+            value="isolated"
+            disabled
           >
-            <option value="bridge">Public Relay + Private Ring Bridge</option>
-            <option value="relay">Federated Consortium Gateway</option>
-            <option value="dual">Dual Layer Execution & Settlement</option>
+            <option value="isolated">Single isolated Clique ring</option>
           </select>
         </div>
 
         <div className="config-input-group">
-          <label className="config-input-label">Quorum Threshold (%)</label>
+          <label className="config-input-label">Block approval</label>
           <input
-            type="number"
             className="config-input-field"
-            value={formData.quorumPercentage}
-            onChange={(e) => updateField('quorumPercentage', e.target.value)}
-            min="51"
-            max="100"
-            required
+            value="Clique protocol signer rules"
+            disabled
+            readOnly
           />
+          <small>Quorum is determined by the Clique protocol, not an arbitrary percentage.</small>
         </div>
       </div>
 
@@ -49,7 +50,7 @@ export default function ConsortiumNetwork({ formData, setFormData }) {
             className="config-input-field"
             value={formData.validatorSignerCount}
             onChange={(e) => updateField('validatorSignerCount', e.target.value)}
-            min="2"
+            min="1"
             max="16"
             required
           />
@@ -59,10 +60,10 @@ export default function ConsortiumNetwork({ formData, setFormData }) {
           <label className="checkbox-container">
             <input
               type="checkbox"
-              checked={formData.crossModulePermissions}
-              onChange={(e) => updateField('crossModulePermissions', e.target.checked)}
+              checked={false}
+              disabled
             />
-            <span className="checkbox-label">Cross-Module Smart Contract Interoperability</span>
+            <span className="checkbox-label">Cross-Module Interoperability — unavailable</span>
           </label>
         </div>
       </div>

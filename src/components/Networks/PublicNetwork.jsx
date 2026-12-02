@@ -1,4 +1,3 @@
-import React from 'react';
 import { Globe, Coins, Layers, Sliders } from 'lucide-react';
 import './PublicNetwork.css';
 
@@ -19,11 +18,9 @@ export default function PublicNetwork({ formData, setFormData }) {
           <select
             className="config-input-field"
             value={formData.consensus}
-            onChange={(e) => updateField('consensus', e.target.value)}
+            disabled
           >
-            <option value="clique">Proof-of-Authority (Geth Clique PoA)</option>
-            <option value="pos">Proof-of-Stake (Simulated Beacon/PoS)</option>
-            <option value="ibft">Istanbul Byzantine Fault Tolerance (IBFT 2.0)</option>
+            <option value="instant">Anvil instant/sequential block production</option>
           </select>
         </div>
 
@@ -216,12 +213,14 @@ export default function PublicNetwork({ formData, setFormData }) {
           />
         </div>
         <div className="config-input-group">
-          <label className="config-input-label">Base Fee (Gwei)</label>
+          <label className="config-input-label">Initial Base Fee (Gwei)</label>
           <input
             type="number"
             className="config-input-field"
             value={formData.baseFee}
             onChange={(e) => updateField('baseFee', e.target.value)}
+            min="0"
+            step="1"
             required
           />
         </div>

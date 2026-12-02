@@ -1,5 +1,17 @@
+import { ethers } from 'ethers';
+
 const isUnsupportedMethod = (error) =>
   ['-32601', '4200'].includes(String(error?.code));
+
+export function normalizeWalletAccounts(accounts) {
+  if (!Array.isArray(accounts)) return [];
+
+  return [...new Set(
+    accounts
+      .filter((account) => typeof account === 'string' && ethers.isAddress(account))
+      .map((account) => ethers.getAddress(account))
+  )];
+}
 
 export async function requestWalletAccounts(walletProvider) {
   try {
@@ -13,5 +25,5 @@ export async function requestWalletAccounts(walletProvider) {
   }
 
   const accounts = await walletProvider.request({ method: 'eth_accounts' });
-  return Array.isArray(accounts) ? accounts : [];
+  return normalizeWalletAccounts(accounts);
 }

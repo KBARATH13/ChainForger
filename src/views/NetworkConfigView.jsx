@@ -19,11 +19,23 @@ const TEMPLATE_TITLES = {
   consortium: 'Consortium starter'
 };
 
-export default function NetworkConfigView({ onDeploySuccess, userPermissions, userTier }) {
+export default function NetworkConfigView({
+  onDeployStart,
+  onDeployEnd,
+  onDeploySuccess,
+  userPermissions,
+  userTier
+}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
   const [quota, setQuota] = useState(null);
+  const [deploymentMethod, setDeploymentMethod] = useState('quick');
+
+  const setAdvancedFormData = (update) => {
+    setDeploymentMethod('advanced');
+    setFormData(update);
+  };
 
   const loadQuota = () => {
     fetchUserQuota().then(setQuota).catch(() => {});
@@ -48,19 +60,21 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
     quota.used.total >= quota.limits.total
   );
   const isPermissionBlocked = userTier === 'tier3_member' && userPermissions?.canCreateNetwork === false;
-  const isDeployBlocked = isCategoryFull || isTotalFull || isPermissionBlocked;
+  const activeQuickDeployment = quota?.activeQuickDeployment || null;
+  const isQuickDeploymentBlocked = deploymentMethod === 'quick' && Boolean(activeQuickDeployment);
+  const isDeployBlocked = isCategoryFull || isTotalFull || isPermissionBlocked || isQuickDeploymentBlocked;
 
   // Unified Form Configuration State
   const [formData, setFormData] = useState({
     networkName: '',
     networkId: '',
     port: 8545,
-    chainId: 31337,
+    chainId: 31338,
     blockTime: 2,
     driverType: 'anvil', // 'anvil' | 'docker' | 'geth'
 
     // 1. Public Customizer Parameters
-    consensus: 'clique',
+    consensus: 'instant',
     nativeName: 'ChainForger Ether',
     nativeSymbol: 'CFE',
     faucetInitialFunding: 10000,
@@ -78,28 +92,29 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
     baseFee: 1,
 
     // 2. Private Customizer Parameters
-    participantCount: 3,
-    zeroGasMode: true,
-    privateStateEncryption: true,
-    strictWhitelist: true,
+    participantCount: 1,
+    zeroGasMode: false,
+    privateStateEncryption: false,
+    strictWhitelist: false,
 
     // 3. Consortium Customizer Parameters
-    hybridMode: 'bridge',
-    quorumPercentage: 66,
-    crossModulePermissions: true,
-    validatorSignerCount: 4
+    hybridMode: 'isolated',
+    crossModulePermissions: false,
+    validatorSignerCount: 1
   });
 
   const handleTemplateSwitch = (template) => {
     setActiveTemplate(template);
+    setDeploymentMethod('quick');
     if (template === 'public') {
       setFormData((prev) => ({
         ...prev,
         port: 8545,
-        chainId: 31337,
+        chainId: 31338,
         blockTime: 2,
         driverType: 'anvil',
-        consensus: 'clique'
+        consensus: 'instant',
+        zeroGasMode: false
       }));
     } else if (template === 'private') {
       setFormData((prev) => ({
@@ -108,7 +123,8 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
         chainId: 1337,
         blockTime: 1,
         driverType: 'docker',
-        consensus: 'ibft',
+        consensus: 'clique',
+        participantCount: 1,
         zeroGasMode: true
       }));
     } else if (template === 'consortium') {
@@ -119,7 +135,10 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
         blockTime: 3,
         driverType: 'docker',
         consensus: 'clique',
-        quorumPercentage: 66
+        participantCount: 1,
+        validatorSignerCount: 1,
+        zeroGasMode: true,
+        crossModulePermissions: false
       }));
     }
   };
@@ -140,14 +159,15 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
         gasAndFees: {
           gasLimit: formData.blockGasLimit,
           zeroGasMode: formData.zeroGasMode,
-          baseFeeGwei: formData.baseFee
+          baseFeeGwei: formData.zeroGasMode ? 0 : Number(formData.baseFee),
+          ...(activeTemplate !== 'public' ? { minimumGasPriceWei: '1' } : {})
         },
         nativeCurrency: {
           name: formData.nativeName,
           symbol: formData.nativeSymbol,
           faucetAllocationPerAccount: formData.faucetInitialFunding
         },
-        assetLayer: {
+        assetLayer: activeTemplate === 'public' ? {
           fungibleToken: formData.enableFT
             ? {
                 name: formData.tokenName,
@@ -164,6 +184,9 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
                 maxSupply: parseInt(formData.nftMaxSupply)
               }
             : null
+        } : {
+          fungibleToken: null,
+          nonFungibleToken: null
         },
         topology:
           activeTemplate === 'public'
@@ -171,13 +194,14 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
             : activeTemplate === 'private'
             ? {
                 participatingEntities: parseInt(formData.participantCount),
-                strictWhitelist: formData.strictWhitelist,
-                privateStateEncryption: formData.privateStateEncryption
+                isolation: 'dedicated-docker-bridge-and-volume',
+                privateStateEncryption: 'unavailable',
+                strictWhitelist: 'unavailable'
               }
             : {
-                hybridArchitecture: formData.hybridMode,
-                quorumPercentage: parseInt(formData.quorumPercentage),
-                crossModulePermissions: formData.crossModulePermissions,
+                hybridArchitecture: 'unavailable',
+                blockApproval: 'clique-protocol-signer-rules',
+                crossModulePermissions: 'unavailable',
                 validatorSigners: parseInt(formData.validatorSignerCount)
               }
       },
@@ -199,6 +223,13 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
       return;
     }
 
+    if (isQuickDeploymentBlocked) {
+      setError(
+        `Quick deployment "${activeQuickDeployment.networkId}" is already running. Stop that ${activeQuickDeployment.templateCategory} network before starting another quick public, private, or consortium deployment, or open Advanced settings to deploy a customized network.`
+      );
+      return;
+    }
+
     if (isTotalFull) {
       setError(`Account Quota Reached: You have reached the maximum total quota of ${quota.limits.total} active networks across all categories (3 Public, 3 Private, 3 Consortium). To create a new network, please stop an unused network or delete an existing network from your Active Networks dashboard.`);
       return;
@@ -211,62 +242,68 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
     }
 
     setLoading(true);
+    if (onDeployStart) onDeployStart();
     setError(null);
     setSuccessMsg(null);
 
     try {
       const payload = {
         networkId,
+        deploymentMethod,
         templateCategory: activeTemplate,
         type: formData.driverType,
         consensus: formData.consensus,
         port: parseInt(formData.port),
         chainId: parseInt(formData.chainId),
         blockTime: parseInt(formData.blockTime),
-        participantCount: parseInt(formData.participantCount),
+        participantCount: parseInt(
+          activeTemplate === 'consortium'
+            ? formData.validatorSignerCount
+            : formData.participantCount
+        ),
+        validatorSignerCount: parseInt(
+          activeTemplate === 'consortium'
+            ? formData.validatorSignerCount
+            : formData.participantCount
+        ),
         nativeCurrency: {
           name: formData.nativeName,
           symbol: formData.nativeSymbol,
           faucetInitialFunding: parseInt(formData.faucetInitialFunding)
         },
-        tokenSettings: {
+        tokenSettings: activeTemplate === 'public' ? {
           enabled: formData.enableFT,
           name: formData.tokenName,
           symbol: formData.tokenSymbol,
           initialSupply: parseInt(formData.initialSupply),
           decimals: parseInt(formData.tokenDecimals)
-        },
-        nftSettings: {
+        } : { enabled: false },
+        nftSettings: activeTemplate === 'public' ? {
           enabled: formData.enableNFT,
           name: formData.nftName,
           symbol: formData.nftSymbol,
           policy: formData.nftPolicy,
           maxSupply: parseInt(formData.nftMaxSupply)
-        },
+        } : { enabled: false },
         gasParameters: {
           blockGasLimit: formData.blockGasLimit,
-          baseFee: parseInt(formData.baseFee),
+          baseFee: formData.zeroGasMode ? 0 : Number(formData.baseFee),
           zeroGasMode: formData.zeroGasMode
         },
-        interopRules: {
-          crossModulePermissions: formData.crossModulePermissions,
-          quorumPercentage: parseInt(formData.quorumPercentage)
-        }
+        interopRules: {}
       };
 
       const result = await deployNetwork(payload);
       const displayName = (formData.networkName || networkId).trim();
       const templateTitle = TEMPLATE_TITLES[activeTemplate] || activeTemplate;
-      setSuccessMsg(`Your ${templateTitle.toLowerCase()} "${displayName}" is starting.`);
+      setSuccessMsg(`Your ${templateTitle.toLowerCase()} "${displayName}" is running.`);
       loadQuota();
-
-      setTimeout(() => {
-        if (onDeploySuccess) onDeploySuccess(result);
-      }, 1500);
+      if (onDeploySuccess) onDeploySuccess(result);
     } catch (err) {
       setError(err.message || 'Failed to initialize and deploy network instance.');
     } finally {
       setLoading(false);
+      if (onDeployEnd) onDeployEnd();
     }
   };
 
@@ -276,7 +313,7 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
       <div className="config-header">
         <h2 className="config-title">
           <Rocket className="text-[#39ff14]" size={28} />
-          Create a blockchain network
+          Deploy a blockchain network
         </h2>
         <p className="config-desc">
           Choose what you need and give your network a name. We’ve selected sensible defaults; technical options are available if you want them.
@@ -291,6 +328,8 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
         isPermissionBlocked={isPermissionBlocked}
         isTotalFull={isTotalFull}
         isCategoryFull={isCategoryFull}
+        activeQuickDeployment={activeQuickDeployment}
+        isQuickDeploymentBlocked={isQuickDeploymentBlocked}
       />
 
       {/* Submission Feedback Notifications */}
@@ -323,7 +362,12 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
         />
 
         {/* Collapsible Advanced Parameters */}
-        <details className="advanced-config">
+        <details
+          className="advanced-config"
+          onToggle={(event) => {
+            if (event.currentTarget.open) setDeploymentMethod('advanced');
+          }}
+        >
           <summary>
             <span>Advanced settings</span>
             <small>Optional network and asset configuration</small>
@@ -332,20 +376,20 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
             {/* Core Connection Settings (Internal ID, Chain ID, RPC Port) */}
             <ConnectionSettings
               formData={formData}
-              setFormData={setFormData}
+              setFormData={setAdvancedFormData}
               setIsIdCustomized={setIsIdCustomized}
               createNetworkId={createNetworkId}
             />
 
             {/* Template Archetype Customizers */}
             {activeTemplate === 'public' && (
-              <PublicNetwork formData={formData} setFormData={setFormData} />
+              <PublicNetwork formData={formData} setFormData={setAdvancedFormData} />
             )}
             {activeTemplate === 'private' && (
-              <PrivateNetwork formData={formData} setFormData={setFormData} />
+              <PrivateNetwork formData={formData} setFormData={setAdvancedFormData} />
             )}
             {activeTemplate === 'consortium' && (
-              <ConsortiumNetwork formData={formData} setFormData={setFormData} />
+              <ConsortiumNetwork formData={formData} setFormData={setAdvancedFormData} />
             )}
 
             {/* Live Configuration JSON Preview Box */}
@@ -361,9 +405,11 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
           title={
             isPermissionBlocked
               ? 'Network creation is restricted for your Tier 3 account'
+              : isQuickDeploymentBlocked
+              ? `Stop quick deployment ${activeQuickDeployment.networkId} or use Advanced settings`
               : isDeployBlocked
               ? `Quota limit reached for ${activeTemplate} networks (3/3). Stop or delete an existing network to continue.`
-              : 'Create network'
+              : 'Deploy network'
           }
         >
           {loading ? (
@@ -376,6 +422,11 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
               <Ban size={18} className="text-[#f87171]" />
               <span>Deployment Restricted &mdash; Requires Workspace Owner Permission</span>
             </>
+          ) : isQuickDeploymentBlocked ? (
+            <>
+              <Ban size={18} className="text-[#f87171]" />
+              <span>Stop the running quick deployment or open Advanced settings</span>
+            </>
           ) : isDeployBlocked ? (
             <>
               <Ban size={18} className="text-[#f87171]" />
@@ -384,7 +435,7 @@ export default function NetworkConfigView({ onDeploySuccess, userPermissions, us
           ) : (
             <>
               <Rocket size={18} />
-              <span>Create network</span>
+              <span>Deploy network</span>
             </>
           )}
         </button>

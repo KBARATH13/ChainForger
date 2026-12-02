@@ -1,0 +1,129 @@
+.confirm-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: rgba(4, 9, 18, 0.82);
+  backdrop-filter: blur(8px);
+}
+
+.confirm-dialog {
+  position: relative;
+  width: min(100%, 440px);
+  padding: 1.5rem;
+  border: 1px solid rgba(66, 230, 181, 0.35);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(145deg, rgba(19, 31, 48, 0.98), rgba(8, 13, 24, 0.98));
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.55),
+    0 0 28px rgba(66, 230, 181, 0.12);
+  color: #e5f1f8;
+  font-family: 'Courier New', Courier, monospace;
+}
+
+.confirm-dialog-close {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 0;
+  border-radius: 999px;
+  color: #8fa5b8;
+  background: transparent;
+  cursor: pointer;
+}
+
+.confirm-dialog-close:hover:not(:disabled) {
+  color: #e5f1f8;
+  background: rgba(143, 165, 184, 0.1);
+}
+
+.confirm-dialog-icon {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  margin-bottom: 1rem;
+  border: 1px solid rgba(66, 230, 181, 0.4);
+  border-radius: 0.75rem;
+  color: #42e6b5;
+  background: rgba(66, 230, 181, 0.08);
+}
+
+.confirm-dialog-icon.is-danger {
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.08);
+}
+
+.confirm-dialog h3 {
+  margin: 0 2rem 0.65rem 0;
+  color: #e5f1f8;
+  font-size: 1.15rem;
+}
+
+.confirm-dialog p {
+  margin: 0;
+  color: #a7bacb;
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.confirm-dialog-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-width: 7rem;
+  padding: 0.65rem 1rem;
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm-dialog-cancel {
+  border: 1px solid var(--border-subtle);
+  background: #0e1625;
+  color: #a7bacb;
+}
+
+.confirm-dialog-confirm {
+  border: 1px solid #42e6b5;
+  background: rgba(66, 230, 181, 0.12);
+  color: #42e6b5;
+}
+
+.confirm-dialog-confirm.is-danger {
+  border-color: #f87171;
+  background: rgba(248, 113, 113, 0.12);
+  color: #fca5a5;
+}
+
+.confirm-dialog-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 520px) {
+  .confirm-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .confirm-dialog-actions button {
+    width: 100%;
+  }
+}

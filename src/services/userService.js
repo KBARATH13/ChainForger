@@ -48,12 +48,9 @@ export async function fetchTeamMembers() {
  * Invites a new collaborator (employee, friend, co-developer) to the workspace via Email or Web3 Wallet
  */
 export async function inviteTeamMember(arg1, arg2, arg3) {
-  let payload = {};
-  if (typeof arg1 === 'object' && arg1 !== null) {
-    payload = arg1;
-  } else {
-    payload = { email: arg1, role: arg2, permissions: arg3 };
-  }
+  const payload = typeof arg1 === 'object' && arg1 !== null
+    ? arg1
+    : { email: arg1, role: arg2, permissions: arg3 };
 
   const res = await authFetch(`${API_BASE_URL}/users/team/invite`, {
     method: 'POST',
@@ -67,12 +64,27 @@ export async function inviteTeamMember(arg1, arg2, arg3) {
 }
 
 /**
- * Binds an Ethereum wallet address to the user's current account
+ * Starts a one-time SIWE challenge for linking a wallet
  */
-export async function linkWalletAddress(walletAddress) {
-  const res = await authFetch(`${API_BASE_URL}/users/link-wallet`, {
+export async function fetchWalletLinkNonce(walletAddress) {
+  const res = await authFetch(`${API_BASE_URL}/users/link-wallet/nonce`, {
     method: 'POST',
     body: JSON.stringify({ walletAddress })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || 'Failed to start wallet connection');
+  }
+  return data.nonce;
+}
+
+/**
+ * Binds an Ethereum wallet after proving ownership with SIWE
+ */
+export async function linkWalletAddress(payload) {
+  const res = await authFetch(`${API_BASE_URL}/users/link-wallet`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.success) {

@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Users, X, User, Briefcase, UserPlus } from 'lucide-react';
+import ConfirmDialog from '../ConfirmDialog';
 import NotificationBanner from '../NotificationBanner';
 import InviteForm from './InviteForm';
 import MemberTable from './MemberTable';
@@ -28,6 +29,7 @@ export default function TeamModal({ onClose, userTier }) {
   const [invitePermissions, setInvitePermissions] = useState({
     canCreateNetwork: false,
     canDeleteNetwork: false,
+    canStopNetwork: true,
     canRestartNetwork: true,
     canViewLogs: true
   });
@@ -37,8 +39,9 @@ export default function TeamModal({ onClose, userTier }) {
 
   // Busy action state for row-level operations
   const [busyMemberId, setBusyMemberId] = useState(null);
+  const [pendingRevoke, setPendingRevoke] = useState(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -53,11 +56,12 @@ export default function TeamModal({ onClose, userTier }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    const timeout = setTimeout(loadData, 0);
+    return () => clearTimeout(timeout);
+  }, [loadData]);
 
   const isOwner = userTier === 'tier2_owner';
   const isIndividualWorkspace = profile?.workspaceType === 'individual';
@@ -82,10 +86,10 @@ export default function TeamModal({ onClose, userTier }) {
         ? `wallet (${inviteWallet.trim().slice(0, 8)}...)`
         : inviteEmail.trim();
       setSuccessMsg(`Successfully invited ${inviteTarget} to this workspace.`);
-      if (result?.tempPassword) {
+      if (result?.activationCode) {
         setInvitedCredentials({
           email: result.email,
-          tempPassword: result.tempPassword
+          activationCode: result.activationCode
         });
       }
       setInviteEmail('');
@@ -99,12 +103,15 @@ export default function TeamModal({ onClose, userTier }) {
     }
   };
 
-  const handleRevoke = async (member) => {
-    const name = member.email || member.walletAddress;
-    if (!window.confirm(`Revoke access for ${name}? They will immediately lose access to this workspace and all its virtual networks.`)) {
-      return;
-    }
+  const handleRevoke = (member) => {
+    setPendingRevoke(member);
+  };
 
+  const confirmRevoke = async () => {
+    const member = pendingRevoke;
+    if (!member) return;
+
+    const name = member.email || member.walletAddress;
     setBusyMemberId(member.id);
     setError(null);
     try {
@@ -115,6 +122,7 @@ export default function TeamModal({ onClose, userTier }) {
       setError(err.message || 'Failed to revoke access.');
     } finally {
       setBusyMemberId(null);
+      setPendingRevoke(null);
     }
   };
 
@@ -202,10 +210,10 @@ export default function TeamModal({ onClose, userTier }) {
               message={
                 <div>
                   <p className="mb-1">
-                    Share these initial credentials with <strong>{invitedCredentials.email}</strong> to access this workspace:
+                    Share this one-time activation code with <strong>{invitedCredentials.email}</strong>:
                   </p>
                   <p className="font-mono font-bold text-xs bg-[#080d18] p-2 rounded border border-[#25384a]">
-                    Temporary Password: <span className="text-[#42e6b5]">{invitedCredentials.tempPassword}</span>
+                    Invitation Activation Code: <span className="text-[#42e6b5]">{invitedCredentials.activationCode}</span>
                   </p>
                 </div>
               }
@@ -295,6 +303,19 @@ export default function TeamModal({ onClose, userTier }) {
           />
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(pendingRevoke)}
+        title={`Revoke access for ${pendingRevoke?.email || pendingRevoke?.walletAddress || 'collaborator'}?`}
+        message="They will immediately lose access to this workspace and all its virtual networks."
+        confirmLabel="Revoke access"
+        danger
+        busy={Boolean(busyMemberId)}
+        onCancel={() => {
+          if (!busyMemberId) setPendingRevoke(null);
+        }}
+        onConfirm={confirmRevoke}
+      />
     </div>
   );
 }

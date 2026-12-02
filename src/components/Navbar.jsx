@@ -1,4 +1,4 @@
-import { Layers, PlusCircle, Activity, Home, LogOut, Users, Lock, Shield, Network } from 'lucide-react';
+import { Layers, PlusCircle, Activity, Home, LogOut, Users, Lock, Shield, Network, UserCircle } from 'lucide-react';
 import './Navbar.css';
 
 export default function Navbar({
@@ -12,6 +12,7 @@ export default function Navbar({
   onOpenTeam,
   onOpenDirectory,
   onLogout,
+  deploymentInProgress = false,
   showHomeButton = true
 }) {
   const canDeploy = userTier !== 'tier3_member' || userPermissions?.canCreateNetwork !== false;
@@ -73,8 +74,11 @@ export default function Navbar({
           <div className="nav-group-primary">
             <button
               className={`nav-btn nav-btn-tab ${activeTab === 'active' ? 'nav-btn-active' : ''}`}
-              onClick={() => setActiveTab('active')}
-              title={isPlatformAdmin ? 'Inspect network accounts and logs across organizations' : 'View your active networks'}
+              onClick={() => {
+                if (!deploymentInProgress) setActiveTab('active');
+              }}
+              title={deploymentInProgress ? 'Wait for the current network deployment to finish' : (isPlatformAdmin ? 'Inspect network accounts and logs across organizations' : 'View your active networks')}
+              disabled={deploymentInProgress}
             >
               {isPlatformAdmin ? <Network size={16} /> : <Activity size={16} />}
               <span>{isPlatformAdmin ? 'Network Explorer' : 'Active Networks'}</span>
@@ -89,10 +93,10 @@ export default function Navbar({
               <button
                 className={`nav-btn nav-btn-tab ${activeTab === 'deploy' ? 'nav-btn-active' : ''} ${!canDeploy ? 'nav-btn-disabled' : ''}`}
                 onClick={() => {
-                  if (canDeploy) setActiveTab('deploy');
+                  if (canDeploy && !deploymentInProgress) setActiveTab('deploy');
                 }}
                 title={!canDeploy ? 'Network deployment is restricted for your Tier 3 account' : 'Deploy new sandbox network'}
-                disabled={!canDeploy}
+                disabled={!canDeploy || deploymentInProgress}
               >
                 {canDeploy ? <PlusCircle size={16} /> : <Lock size={16} className="text-[#f87171]" />}
                 <span>Deploy Network</span>
@@ -120,6 +124,18 @@ export default function Navbar({
                 <span>Team</span>
               </button>
             )}
+
+            <button
+              className={`nav-btn nav-btn-tab ${activeTab === 'profile' ? 'nav-btn-active' : ''}`}
+              onClick={() => {
+                if (!deploymentInProgress) setActiveTab('profile');
+              }}
+              title="View your profile, permissions, and wallet connection"
+              disabled={deploymentInProgress}
+            >
+              <UserCircle size={16} />
+              <span>Profile</span>
+            </button>
           </div>
 
           <div className="nav-divider" />

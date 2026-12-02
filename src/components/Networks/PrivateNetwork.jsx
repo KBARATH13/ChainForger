@@ -1,4 +1,3 @@
-import React from 'react';
 import { Lock } from 'lucide-react';
 import './PrivateNetwork.css';
 
@@ -32,10 +31,9 @@ export default function PrivateNetwork({ formData, setFormData }) {
           <select
             className="config-input-field"
             value={formData.consensus}
-            onChange={(e) => updateField('consensus', e.target.value)}
+            disabled
           >
-            <option value="ibft">Istanbul BFT (Instant Finality, Enterprise Strict)</option>
-            <option value="clique">Private Clique PoA</option>
+            <option value="clique">Geth Clique PoA</option>
           </select>
         </div>
       </div>
@@ -47,16 +45,16 @@ export default function PrivateNetwork({ formData, setFormData }) {
             checked={formData.zeroGasMode}
             onChange={(e) => updateField('zeroGasMode', e.target.checked)}
           />
-          <span className="checkbox-label">Zero-Gas Mode (Free Internal Transactions)</span>
+          <span className="checkbox-label">Zero Base Fee (1 wei/gas minimum)</span>
         </label>
 
         <label className="checkbox-container">
           <input
             type="checkbox"
-            checked={formData.privateStateEncryption}
-            onChange={(e) => updateField('privateStateEncryption', e.target.checked)}
+            checked={false}
+            disabled
           />
-          <span className="checkbox-label">Private Enclave State Isolation</span>
+          <span className="checkbox-label">Private Enclave State Isolation — unavailable</span>
         </label>
       </div>
     </div>

@@ -1,4 +1,3 @@
-import React from 'react';
 import { ShieldCheck, Globe, Lock, Network } from 'lucide-react';
 import NotificationBanner from '../NotificationBanner';
 
@@ -18,7 +17,7 @@ const NETWORK_OPTIONS = [
   {
     id: 'consortium',
     title: 'Consortium starter',
-    description: 'A starter for multi-organization setups. Currently launches a single node.',
+    description: 'A starter for multi-organization setups with a configurable Clique signer set.',
     requirement: 'Requires Docker'
   }
 ];
@@ -29,7 +28,9 @@ export default function NetworkQuotaBar({
   onSelectTemplate,
   isPermissionBlocked,
   isTotalFull,
-  isCategoryFull
+  isCategoryFull,
+  activeQuickDeployment,
+  isQuickDeploymentBlocked
 }) {
   return (
     <>
@@ -83,6 +84,20 @@ export default function NetworkQuotaBar({
       </div>
 
       {/* Quota Limit & Permission Notification Banners */}
+      {isQuickDeploymentBlocked && (
+        <NotificationBanner
+          type="warning"
+          title="Quick deployment already running"
+          message={
+            <span>
+              Quick deployment <strong>{activeQuickDeployment.networkId}</strong> ({activeQuickDeployment.templateCategory}) is already running.
+              Stop that network before starting another quick public, private, or consortium network.
+              Open <strong>Advanced settings</strong> only when you want to create a customized network.
+            </span>
+          }
+        />
+      )}
+
       {isPermissionBlocked && (
         <NotificationBanner
           type="danger"

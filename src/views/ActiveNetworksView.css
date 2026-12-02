@@ -127,3 +127,23 @@
   line-height: 1.6;
 }
 
+@media (max-width: 640px) {
+  .networks-title {
+    align-items: flex-start;
+    font-size: 1.35rem;
+  }
+
+  .networks-actions {
+    width: 100%;
+  }
+
+  .networks-actions .action-btn {
+    flex: 1 1 0;
+    padding: 0.6rem 0.75rem;
+  }
+
+  .networks-empty-state {
+    padding: 2.5rem 1rem;
+  }
+}
+

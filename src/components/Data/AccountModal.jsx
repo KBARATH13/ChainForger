@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ethers } from 'ethers';
 import { X, Wallet, RefreshCw, AlertCircle, Copy, Check } from 'lucide-react';
+import { getAuthToken } from '../../services/client';
 import './AccountModal.css';
 
 export default function AccountModal({ network, onClose }) {
@@ -17,7 +18,10 @@ export default function AccountModal({ network, onClose }) {
     setError(null);
 
     try {
-      const provider = new ethers.JsonRpcProvider(network.rpcUrl);
+      const request = new ethers.FetchRequest(network.rpcUrl);
+      const token = getAuthToken();
+      if (token) request.setHeader('Authorization', `Bearer ${token}`);
+      const provider = new ethers.JsonRpcProvider(request);
       
       // Fetch latest block
       const currentBlock = await provider.getBlockNumber();
@@ -84,7 +88,7 @@ export default function AccountModal({ network, onClose }) {
                 {network.networkId} &mdash; State Ledger & Accounts
               </h3>
               <p className="modal-header-sub">
-                Target Port: {network.port} | EVM Chain ID: {network.chainId || 31337}
+                Target Port: {network.port} | EVM Chain ID: {network.chainId || 31338}
               </p>
             </div>
           </div>

@@ -4,6 +4,9 @@ import AccountModal from './AccountModal';
 
 vi.mock('ethers', () => ({
   ethers: {
+    FetchRequest: class {
+      setHeader() {}
+    },
     JsonRpcProvider: class {
       async getBlockNumber() {
         return 0;

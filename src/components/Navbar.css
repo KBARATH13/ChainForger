@@ -220,3 +220,96 @@
   box-shadow: none !important;
 }
 
+@media (max-width: 1100px) {
+  .navbar-container {
+    gap: 0.75rem;
+    padding: 0.75rem 1.25rem;
+  }
+
+  .navbar-brand-wrapper {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .navbar-nav {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .nav-group-primary {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .nav-divider {
+    display: none;
+  }
+
+  .nav-group-secondary {
+    margin-left: auto;
+  }
+
+  .nav-btn {
+    padding: 0.5rem 0.75rem;
+  }
+}
+
+@media (max-width: 760px) {
+  .navbar-container {
+    padding: 0.75rem 1rem;
+  }
+
+  .navbar-nav {
+    align-items: stretch;
+  }
+
+  .nav-group-primary {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .nav-group-secondary {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 480px) {
+  .navbar-container {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .navbar-brand-wrapper {
+    gap: 0.5rem;
+  }
+
+  .navbar-title {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    font-size: 1.05rem;
+  }
+
+  .navbar-desc {
+    display: none;
+  }
+
+  .navbar-icon-badge {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+  }
+
+  .nav-group-primary {
+    gap: 0.2rem;
+    padding: 0.2rem;
+  }
+
+  .nav-btn {
+    flex: 1 1 auto;
+    padding: 0.5rem;
+    font-size: 0.75rem;
+  }
+}
+

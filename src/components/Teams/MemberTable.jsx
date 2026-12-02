@@ -1,4 +1,3 @@
-import React from 'react';
 import { RefreshCw, Users, Ban, CheckCircle, ShieldCheck } from 'lucide-react';
 
 export default function MemberTable({
@@ -114,6 +113,15 @@ export default function MemberTable({
                             title={member.role === 'auditor' ? 'Auditor role cannot delete networks' : isTier3 && isOwner ? 'Click to toggle network delete permission' : 'Delete delegation'}
                           >
                             {member.permissions?.canDeleteNetwork ? '✓ Delete' : '✗ Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!isOwner || !isTier3 || isBusy || isMemberRevoked}
+                            onClick={() => handleTogglePermission(member, 'canStopNetwork')}
+                            className={`perm-pill ${member.permissions?.canStopNetwork ? 'perm-pill-active' : ''}`}
+                            title="Stop capability"
+                          >
+                            {member.permissions?.canStopNetwork ? '✓ Stop' : '✗ Stop'}
                           </button>
                           <button
                             type="button"

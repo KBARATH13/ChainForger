@@ -1,4 +1,3 @@
-import React from 'react';
 import { RefreshCw, UserPlus, ShieldAlert } from 'lucide-react';
 
 export default function InviteForm({
@@ -24,6 +23,7 @@ export default function InviteForm({
         ...prev,
         canCreateNetwork: false,
         canDeleteNetwork: false,
+        canStopNetwork: true,
         canRestartNetwork: true,
         canViewLogs: true,
       }));
@@ -127,6 +127,20 @@ export default function InviteForm({
           <label className="team-checkbox-item">
             <input
               type="checkbox"
+              checked={invitePermissions.canStopNetwork}
+              onChange={(e) =>
+                setInvitePermissions((prev) => ({
+                  ...prev,
+                  canStopNetwork: e.target.checked,
+                }))
+              }
+            />
+            <span>Allow Stop</span>
+          </label>
+
+          <label className="team-checkbox-item">
+            <input
+              type="checkbox"
               checked={invitePermissions.canRestartNetwork}
               onChange={(e) =>
                 setInvitePermissions((prev) => ({
@@ -135,7 +149,7 @@ export default function InviteForm({
                 }))
               }
             />
-            <span>Allow Stop/Restart</span>
+            <span>Allow Restart</span>
           </label>
 
           <label className="team-checkbox-item">

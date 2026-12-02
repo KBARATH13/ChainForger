@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
-import { requestWalletAccounts } from './walletAccounts';
+import { normalizeWalletAccounts, requestWalletAccounts } from './walletAccounts';
+
+describe('normalizeWalletAccounts', () => {
+  it('converts lowercase wallet accounts to EIP-55 checksummed addresses', () => {
+    expect(normalizeWalletAccounts([
+      '0x3c44cdddb6a900fa2b585dd299e03d12fa4293bc',
+      '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
+      'not-an-address'
+    ])).toEqual([
+      '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC'
+    ]);
+  });
+});
 
 describe('requestWalletAccounts', () => {
   it('requests account-selection permission before returning exposed accounts', async () => {
